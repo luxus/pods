@@ -79,14 +79,7 @@ impl Ducking {
                 None
             }
             Fact::Link(Signal::Down | Signal::Lost { .. }) => {
-                self.deferred_start = false;
-                self.await_sink();
-                if matches!(self.conversation, Conversation::UserAdjusted) {
-                    self.conversation = Conversation::Idle;
-                }
-                if matches!(fact, Fact::Link(Signal::Lost { .. })) {
-                    self.recording = false;
-                }
+                self.on_link_down(matches!(fact, Fact::Link(Signal::Lost { .. })));
                 None
             }
             Fact::Audio(AudioFact::Down) => {
@@ -144,11 +137,16 @@ impl Ducking {
             Fact::Link(Signal::Awareness(Awareness::Ended)) | Fact::Exit => self.restore(),
             Fact::Changed if !state.conversational_awareness => self.restore(),
             Fact::Link(
-                Signal::Awareness(_) | Signal::Keys(_) | Signal::Uplink(_) | Signal::Sensor(_),
+                Signal::Awareness(_)
+                | Signal::Keys(_)
+                | Signal::Uplink(_)
+                | Signal::Sensor(_)
+                | Signal::AudioSource(_),
             )
             | Fact::Audio(
                 AudioFact::Up
                 | AudioFact::Sink(_)
+                | AudioFact::Playback(_)
                 | AudioFact::Restored(_)
                 | AudioFact::Recorders(_)
                 | AudioFact::Recording(_)
@@ -171,6 +169,17 @@ impl Ducking {
             return Vec::new();
         };
         vec![self.request_volume(volume, sink)]
+    }
+
+    fn on_link_down(&mut self, lost: bool) {
+        self.deferred_start = false;
+        self.await_sink();
+        if matches!(self.conversation, Conversation::UserAdjusted) {
+            self.conversation = Conversation::Idle;
+        }
+        if lost {
+            self.recording = false;
+        }
     }
 
     fn on_recording(&mut self, active: bool, now: Duration) -> Option<Percent> {

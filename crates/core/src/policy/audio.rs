@@ -65,12 +65,14 @@ impl Percent {
 }
 
 /// What the adapter learned of the audio server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioFact {
     Up,
     Down,
     /// `None`: the followed device has no sink.
     Sink(Option<SinkFact>),
+    /// Active unmuted, uncorked desktop media playback streams.
+    Playback(Vec<PlaybackStream>),
     /// The restore asked for under this id is done, or kept owed while the server is down.
     Restored(RestoreId),
     /// Told when it changes; `Down` reads as none.
@@ -87,6 +89,13 @@ pub enum AudioFact {
     Headset(bool),
     /// The followed device has a card, told at each connection's first card read and when it changes.
     Card(bool),
+}
+
+/// One active desktop playback stream and the sink index it feeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaybackStream {
+    pub index: u32,
+    pub sink_index: u32,
 }
 
 /// The record streams on the microphone's source: Superwhisper's, and every other program's.
@@ -124,10 +133,14 @@ pub enum SinkState {
     Suspended,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioRequest {
     /// `None` closes the connection.
     Follow(Option<BdAddr>),
+    /// Whether the adapter should watch desktop playback streams even when no device is followed.
+    WatchPlayback(bool),
+    /// Sets the followed device's sink as default and moves the named playback streams to it.
+    RoutePlayback { streams: Vec<u32> },
     /// Changes the followed sink's volume without interrupting its streams.
     SetVolume(Percent, VolumeStamp),
     /// Restores the precise channel levels saved by the adapter.
@@ -147,7 +160,8 @@ pub(super) fn follow(signal: &Signal) -> Option<AudioRequest> {
         | Signal::Keys(_)
         | Signal::Uplink(_)
         | Signal::Awareness(_)
-        | Signal::Sensor(_) => None,
+        | Signal::Sensor(_)
+        | Signal::AudioSource(_) => None,
     }
 }
 
@@ -209,7 +223,8 @@ pub fn server_after(was: AudioServer, fact: &Fact) -> AudioServer {
             | Signal::Keys(_)
             | Signal::Uplink(_)
             | Signal::Awareness(_)
-            | Signal::Sensor(_),
+            | Signal::Sensor(_)
+            | Signal::AudioSource(_),
         )
         | Fact::Audio(_)
         | Fact::Advert(_)

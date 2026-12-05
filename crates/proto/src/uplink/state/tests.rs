@@ -121,3 +121,21 @@ proptest! {
         prop_assert_eq!(parse(&session_marker(running)), Some(state_of(running)));
     }
 }
+
+#[test]
+fn audio_source_reads_reversed_wire_peer_and_call_kind() {
+    let sdu = [
+        0x04, 0x00, 0x04, 0x00, 0x0e, 0x00, 0x26, 0xd8, 0x61, 0xde, 0xb0, 0xfc, 0x01,
+    ];
+    let parsed = audio_source(&sdu).unwrap();
+    assert_eq!(parsed.peer, "FC:B0:DE:61:D8:26".parse().unwrap());
+    assert!(parsed.is_call());
+    assert!(!parsed.is_zero());
+
+    let zero = [
+        0x04, 0x00, 0x04, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    let parsed_zero = audio_source(&zero).unwrap();
+    assert!(parsed_zero.is_zero());
+    assert!(!parsed_zero.is_call());
+}

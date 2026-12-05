@@ -73,10 +73,18 @@ pub(crate) enum Asked {
         profile: String,
     },
     SourceList,
+    DefaultSink {
+        name: String,
+    },
     DefaultSource {
         name: String,
     },
+    PlaybackList,
     RecorderList,
+    MovePlayback {
+        stream_index: u32,
+        sink_name: Option<String>,
+    },
     /// `name` is `None` for an index no sink has.
     Suspend {
         name: Option<String>,
@@ -101,10 +109,13 @@ impl Asked {
             | Self::CardInfo { .. }
             | Self::CardList
             | Self::SourceList
+            | Self::PlaybackList
             | Self::RecorderList => true,
             Self::Volume { .. }
             | Self::Profile { .. }
+            | Self::DefaultSink { .. }
             | Self::DefaultSource { .. }
+            | Self::MovePlayback { .. }
             | Self::Suspend { .. }
             | Self::Unknown { .. } => false,
         }
@@ -193,6 +204,33 @@ impl FakeAudio {
 
     pub(crate) fn set_default_sink(&self, name: &str) {
         self.change(|state| state.set_default_sink(name));
+    }
+
+    pub(crate) fn default_sink_name(&self) -> Option<String> {
+        self.state().default_sink_name()
+    }
+
+    pub(crate) fn add_playback(&self, target_sink: &str, role: Option<&str>) -> u32 {
+        self.change(|state| state.add_playback(target_sink, role, None, false, false))
+    }
+
+    pub(crate) fn add_playback_named(
+        &self,
+        target_sink: &str,
+        role: Option<&str>,
+        app_name: Option<&str>,
+        corked: bool,
+        muted: bool,
+    ) -> u32 {
+        self.change(|state| state.add_playback(target_sink, role, app_name, corked, muted))
+    }
+
+    pub(crate) fn remove_playback(&self, index: u32) {
+        self.change(|state| state.remove_playback(index));
+    }
+
+    pub(crate) fn playback_sink(&self, index: u32) -> Option<String> {
+        self.state().playback_sink(index)
     }
 
     pub(crate) fn announce_client_change(&self) {

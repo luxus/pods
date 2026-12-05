@@ -9,8 +9,8 @@ use std::task::Poll;
 
 use pods_core::command::{Command, CommandError, NoiseTarget, Outcome};
 use pods_core::settings::{
-    self, ADAPTIVE_LEVEL, CONVERSATIONAL_AWARENESS, EAR_DETECTION, HEAD_TRACKING, HEART_RATE,
-    MICROPHONE, NOISE, NOTIFICATIONS, ONE_BUD_ANC,
+    self, ADAPTIVE_LEVEL, AUTO_SWITCH, CONVERSATIONAL_AWARENESS, EAR_DETECTION, HEAD_TRACKING,
+    HEART_RATE, MICROPHONE, NOISE, NOTIFICATIONS, ONE_BUD_ANC,
 };
 use pods_core::state::{MicCounts, State};
 use pods_core::status::{battery_reading, in_ear, to_status_object};
@@ -229,6 +229,7 @@ struct Properties {
     capabilities: Vec<String>,
     status_json: String,
     audio_server: &'static str,
+    auto_switch: bool,
     advert_intake: &'static str,
     microphone: &'static str,
     mic: &'static str,
@@ -279,6 +280,7 @@ impl Properties {
             capabilities,
             status_json: status.to_string(),
             audio_server: state.audio_server.word(),
+            auto_switch: state.auto_switch,
             advert_intake: state.advert_intake.word(),
             microphone: state.microphone.preference().word(),
             mic: state.microphone.code().word(),
@@ -302,7 +304,7 @@ impl Properties {
         }
     }
 
-    fn values(&self) -> [(&'static str, Variant<'_>); 30] {
+    fn values(&self) -> [(&'static str, Variant<'_>); 31] {
         [
             ("Connected", Variant::from(self.connected)),
             ("DeviceName", Variant::from(self.device_name.as_str())),
@@ -320,6 +322,7 @@ impl Properties {
             ("Capabilities", Variant::from(self.capabilities.clone())),
             ("StatusJson", Variant::from(self.status_json.as_str())),
             ("AudioServer", Variant::from(self.audio_server)),
+            ("AutoSwitch", Variant::from(self.auto_switch)),
             ("AdvertIntake", Variant::from(self.advert_intake)),
             ("Microphone", Variant::from(self.microphone)),
             ("Mic", Variant::from(self.mic)),
@@ -461,6 +464,11 @@ impl Pods {
     }
 
     #[zbus(property)]
+    fn auto_switch(&self) -> bool {
+        self.now().auto_switch
+    }
+
+    #[zbus(property)]
     fn advert_intake(&self) -> &'static str {
         self.now().advert_intake
     }
@@ -568,6 +576,10 @@ impl Pods {
 
     async fn set_notifications(&self, enabled: bool) -> Result<&'static str, CallError> {
         self.set(NOTIFICATIONS, &enabled.to_string()).await
+    }
+
+    async fn set_auto_switch(&self, enabled: bool) -> Result<&'static str, CallError> {
+        self.set(AUTO_SWITCH, &enabled.to_string()).await
     }
 
     async fn set_microphone(&self, preference: &str) -> Result<&'static str, CallError> {

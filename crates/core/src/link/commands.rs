@@ -266,6 +266,7 @@ fn handling(state: &State, noise_known: bool, command: Command) -> Handling {
         // Never reached for connect, disconnect and forget, which `step` answers in every phase.
         Command::SetEarDetection(_)
         | Command::SetNotifications(_)
+        | Command::SetAutoSwitch(_)
         | Command::SetMicrophone(_)
         | Command::SetHeartRate(_)
         | Command::SetHeadTracking(_)

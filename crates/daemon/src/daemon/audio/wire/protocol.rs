@@ -79,11 +79,14 @@ pub(crate) enum CommandTag {
     #[cfg(test)]
     GetModuleInfoList = 26,
     GetClientInfoList = 28,
+    GetSinkInputInfoList = 30,
     GetSourceOutputInfoList = 32,
     Subscribe = 35,
     SetSinkVolume = 36,
+    SetDefaultSink = 44,
     SetDefaultSource = 45,
     SubscribeEvent = 66,
+    MoveSinkInput = 67,
     SuspendSink = 70,
     #[cfg(test)]
     GetCardInfo = 88,
@@ -140,6 +143,7 @@ pub(crate) struct SubscriptionMask(u32);
 impl SubscriptionMask {
     pub(crate) const SINK: Self = Self(0x001);
     pub(crate) const SOURCE: Self = Self(0x002);
+    pub(crate) const SINK_INPUT: Self = Self(0x004);
     pub(crate) const SOURCE_OUTPUT: Self = Self(0x008);
     pub(crate) const CLIENT: Self = Self(0x020);
     pub(crate) const SERVER: Self = Self(0x080);
@@ -198,6 +202,7 @@ pub(crate) const FACILITY_MASK: u32 = 0x0f;
 pub(crate) enum SubscriptionEventFacility {
     Sink = 0,
     Source = 1,
+    SinkInput = 2,
     SourceOutput = 3,
     Client = 5,
     Server = 7,
@@ -215,6 +220,7 @@ impl SubscriptionEventFacility {
         match number {
             0 => Some(Self::Sink),
             1 => Some(Self::Source),
+            2 => Some(Self::SinkInput),
             3 => Some(Self::SourceOutput),
             5 => Some(Self::Client),
             7 => Some(Self::Server),
@@ -410,6 +416,12 @@ pub(crate) struct SubscriptionEvent {
     pub(crate) index: Option<u32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MoveSinkInputParams {
+    pub(crate) stream_index: u32,
+    pub(crate) sink_index: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     Auth(AuthParams),
@@ -422,12 +434,15 @@ pub(crate) enum Command {
     #[cfg(test)]
     GetModuleInfoList,
     GetClientInfoList,
+    GetSinkInputInfoList,
     GetSourceOutputInfoList,
     Subscribe(SubscriptionMask),
     SetSinkVolume(SetDeviceVolumeParams),
+    SetDefaultSink(CString),
     SetDefaultSource(CString),
     #[cfg(test)]
     SubscribeEvent(SubscriptionEvent),
+    MoveSinkInput(MoveSinkInputParams),
     SuspendSink(SuspendParams),
     #[cfg(test)]
     GetCardInfo(DeviceLookup),
@@ -449,12 +464,15 @@ impl Command {
             #[cfg(test)]
             Self::GetModuleInfoList => CommandTag::GetModuleInfoList,
             Self::GetClientInfoList => CommandTag::GetClientInfoList,
+            Self::GetSinkInputInfoList => CommandTag::GetSinkInputInfoList,
             Self::GetSourceOutputInfoList => CommandTag::GetSourceOutputInfoList,
             Self::Subscribe(_) => CommandTag::Subscribe,
             Self::SetSinkVolume(_) => CommandTag::SetSinkVolume,
+            Self::SetDefaultSink(_) => CommandTag::SetDefaultSink,
             Self::SetDefaultSource(_) => CommandTag::SetDefaultSource,
             #[cfg(test)]
             Self::SubscribeEvent(_) => CommandTag::SubscribeEvent,
+            Self::MoveSinkInput(_) => CommandTag::MoveSinkInput,
             Self::SuspendSink(_) => CommandTag::SuspendSink,
             #[cfg(test)]
             Self::GetCardInfo(_) => CommandTag::GetCardInfo,
@@ -484,7 +502,12 @@ impl Command {
                 tags.device(params.device_index, params.device_name.as_deref());
                 tags.channels(&params.volume);
             }
-            Self::SetDefaultSource(name) => tags.string(Some(name)),
+            Self::SetDefaultSink(name) | Self::SetDefaultSource(name) => tags.string(Some(name)),
+            Self::MoveSinkInput(params) => {
+                tags.u32(params.stream_index);
+                tags.u32(params.sink_index);
+                tags.string(None);
+            }
             Self::SuspendSink(params) => {
                 tags.device(params.device_index, params.device_name.as_deref());
                 tags.boolean(params.suspend);
@@ -509,6 +532,7 @@ impl Command {
             | Self::GetSinkInfoList
             | Self::GetSourceInfoList
             | Self::GetClientInfoList
+            | Self::GetSinkInputInfoList
             | Self::GetSourceOutputInfoList
             | Self::GetCardInfoList => {}
         }

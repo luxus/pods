@@ -54,6 +54,8 @@ fn every_documented_value_sets_its_command() {
         ("one_bud_anc", "false", Command::SetOneBudAnc(false)),
         ("notifications", "true", Command::SetNotifications(true)),
         ("notifications", "false", Command::SetNotifications(false)),
+        ("auto_switch", "true", Command::SetAutoSwitch(true)),
+        ("auto_switch", "false", Command::SetAutoSwitch(false)),
         ("microphone", "auto", Command::SetMicrophone(MicPref::Auto)),
         (
             "microphone",
@@ -139,7 +141,7 @@ fn a_word_the_key_does_not_take_is_bad_value() {
 
 #[test]
 fn values_lists_every_word_each_key_takes() {
-    let table: [(&str, Option<&[&str]>); 10] = [
+    let table: [(&str, Option<&[&str]>); 11] = [
         (
             NOISE,
             Some(&["off", "anc", "transparency", "adaptive", "cycle"]),
@@ -149,6 +151,7 @@ fn values_lists_every_word_each_key_takes() {
         (ONE_BUD_ANC, Some(&["true", "false"])),
         (ADAPTIVE_LEVEL, None),
         (NOTIFICATIONS, Some(&["true", "false"])),
+        (AUTO_SWITCH, Some(&["true", "false"])),
         (MICROPHONE, Some(&["auto", "always", "off"])),
         (HEART_RATE, Some(&["true", "false"])),
         (HEAD_TRACKING, Some(&["true", "false"])),

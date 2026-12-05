@@ -33,6 +33,7 @@ pub(crate) fn any_command() -> impl Strategy<Value = Command> {
         any::<bool>().prop_map(Command::SetOneBudAnc),
         (0..=ADAPTIVE_LEVEL_MAX).prop_map(|percent| Command::SetAdaptiveLevel(level(percent))),
         any::<bool>().prop_map(Command::SetNotifications),
+        any::<bool>().prop_map(Command::SetAutoSwitch),
         proptest::sample::select(MicPref::ALL.to_vec()).prop_map(Command::SetMicrophone),
         any::<bool>().prop_map(Command::SetHeartRate),
         any::<bool>().prop_map(Command::SetHeadTracking),
@@ -88,6 +89,7 @@ proptest! {
         match command {
             Command::SetEarDetection(behavior) => expected.ear_detection_behavior = behavior,
             Command::SetNotifications(enabled) => expected.notifications = enabled,
+            Command::SetAutoSwitch(enabled) => expected.auto_switch = enabled,
             Command::SetMicrophone(preference) => {
                 expected.microphone = Microphone::new(preference);
             }
@@ -129,6 +131,7 @@ proptest! {
         let expected = match command {
             Command::SetEarDetection(_)
             | Command::SetNotifications(_)
+            | Command::SetAutoSwitch(_)
             | Command::SetMicrophone(_)
             | Command::SetHeartRate(_)
             | Command::SetHeadTracking(_) => Outcome::Confirmed,

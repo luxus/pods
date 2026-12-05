@@ -155,7 +155,11 @@ impl Ear {
                     self.settle = Settle::Cut;
                 }
             }
-            Signal::Keys(_) | Signal::Uplink(_) | Signal::Awareness(_) | Signal::Sensor(_) => {}
+            Signal::Keys(_)
+            | Signal::Uplink(_)
+            | Signal::Awareness(_)
+            | Signal::Sensor(_)
+            | Signal::AudioSource(_) => {}
             Signal::Lost { .. } => {
                 self.sink = Sink::Unlinked;
                 self.settle = Settle::Idle;
@@ -167,12 +171,12 @@ impl Ear {
     }
 
     /// A sink read starts a reopened settle over, and settles a return that waited for it if the buds are still back by the preference.
-    pub(super) fn audio(&mut self, fact: AudioFact, now: Duration) -> Option<MediaRequest> {
+    pub(super) fn audio(&mut self, fact: &AudioFact, now: Duration) -> Option<MediaRequest> {
         // A sink read for the lost device can still be queued when the driver stops following it.
         if self.sink == Sink::Unlinked {
             return None;
         }
-        let read = match fact {
+        let read = match *fact {
             AudioFact::Sink(Some(sink)) if sink.is_default => Sink::Ours,
             AudioFact::Sink(Some(_)) => Sink::Elsewhere,
             AudioFact::Sink(None) | AudioFact::Down => {
@@ -180,6 +184,7 @@ impl Ear {
                 return None;
             }
             AudioFact::Up
+            | AudioFact::Playback(_)
             | AudioFact::Restored(_)
             | AudioFact::Recorders(_)
             | AudioFact::Recording(_)

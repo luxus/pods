@@ -29,6 +29,7 @@ Item {
   property int adaptiveNoiseLevel: 0
   property bool oneBudANC: false
   property bool conversationalAwareness: false
+  property bool autoSwitch: true
   property bool heartRateEnabled: false
   property string heartRateState: "off"
   property var heartRateBpm: null
@@ -180,6 +181,7 @@ Item {
     adaptiveNoiseLevel = settled.status.adaptiveNoiseLevel
     oneBudANC = settled.status.oneBudANC
     conversationalAwareness = settled.status.conversationalAwareness
+    autoSwitch = settled.status.autoSwitch
     heartRateEnabled = settled.status.heartRateEnabled
     headTrackingEnabled = settled.status.headTrackingEnabled
     earDetectionBehavior = settled.status.earDetectionBehavior
@@ -238,6 +240,10 @@ Item {
 
   function setOneBudANC(enabled) {
     _send(Model.switchChange("one_bud_anc", enabled), "oneBudANC", enabled)
+  }
+
+  function setAutoSwitch(enabled) {
+    _send(Model.switchChange("auto_switch", enabled), "autoSwitch", enabled)
   }
 
   function setHeartRate(enabled) {

@@ -128,6 +128,7 @@ Panel {
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
   readonly property bool heartRateVisible: pods.hasAirPods && pods.supportsHeartRate
   readonly property bool headTrackingVisible: pods.hasAirPods && pods.supportsHeadTracking
+  readonly property bool autoSwitchVisible: pods.hasAirPods || pods.hasBattery
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
   readonly property string lidLabel: Model.lidText(pods.lidState)
 
@@ -149,16 +150,18 @@ Panel {
   // Rebuilt whenever a section appears, so j and k never land on a hidden control.
   readonly property var cursorRows: {
     var rows = []
-    if (!pods.hasAirPods) return rows
-    for (let i = 0; i < modes.length; i++) {
-      rows.push("mode:" + modes[i])
-      // The slider sits right under Adaptive, so the cursor reaches it there too.
-      if (modes[i] === Model.NOISE_ADAPTIVE && adaptiveVisible) rows.push("adaptive")
+    if (pods.hasAirPods) {
+      for (let i = 0; i < modes.length; i++) {
+        rows.push("mode:" + modes[i])
+        // The slider sits right under Adaptive, so the cursor reaches it there too.
+        if (modes[i] === Model.NOISE_ADAPTIVE && adaptiveVisible) rows.push("adaptive")
+      }
+      if (caVisible) rows.push("ca")
+      if (oneBudVisible) rows.push("onebud")
+      if (heartRateVisible) rows.push("heartrate")
+      if (headTrackingVisible) rows.push("headtracking")
     }
-    if (caVisible) rows.push("ca")
-    if (oneBudVisible) rows.push("onebud")
-    if (heartRateVisible) rows.push("heartrate")
-    if (headTrackingVisible) rows.push("headtracking")
+    if (autoSwitchVisible) rows.push("autoswitch")
     if (earVisible) {
       rows.push("ear")
       if (earExpanded) for (let j = 0; j < earChoices.length; j++) rows.push("ear:" + j)
@@ -195,6 +198,7 @@ Panel {
     else if (name === "onebud") pods.setOneBudANC(!pods.oneBudANC)
     else if (name === "heartrate") pods.setHeartRate(!pods.heartRateEnabled)
     else if (name === "headtracking") pods.setHeadTracking(!pods.headTrackingEnabled)
+    else if (name === "autoswitch") pods.setAutoSwitch(!pods.autoSwitch)
     else if (name === "ear") earExpanded = !earExpanded
     else if (name.indexOf("ear:") === 0) chooseEar(parseInt(name.substring(4), 10))
   }
@@ -488,7 +492,7 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible || root.earVisible)
+          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible || root.autoSwitchVisible || root.earVisible)
         }
 
         Column {
@@ -531,11 +535,11 @@ Panel {
         }
 
         SectionRule {
-          visible: (root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible) && root.modesVisible
+          visible: (root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible || root.autoSwitchVisible) && root.modesVisible
         }
 
         Column {
-          visible: root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible
+          visible: root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible || root.autoSwitchVisible
           width: parent.width
           spacing: Style.spacing.md
 
@@ -614,10 +618,24 @@ Panel {
             roll: pods.headTrackingRoll
             activePanel: root.opened
           }
+
+          ToggleRow {
+            colors: root.rowColors
+            hasCursor: root.rowHasCursor(rowName)
+            onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+            onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+            visible: root.autoSwitchVisible
+            width: parent.width
+            rowName: "autoswitch"
+            label: Model.LABEL_AUTO_SWITCH
+            caption: Model.CAPTION_AUTO_SWITCH
+            checked: pods.autoSwitch
+            onToggled: pods.setAutoSwitch(!pods.autoSwitch)
+          }
         }
 
         SectionRule {
-          visible: root.earVisible && (root.modesVisible || root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible)
+          visible: root.earVisible && (root.modesVisible || root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible || root.autoSwitchVisible)
         }
 
         Column {

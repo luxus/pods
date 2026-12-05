@@ -38,6 +38,8 @@ var LABEL_HEART_RATE = "Heart rate"
 var CAPTION_HEART_RATE = "Measure your pulse while wearing AirPods"
 var LABEL_HEAD_TRACKING = "Head tracking"
 var CAPTION_HEAD_TRACKING = "Track head movement while wearing AirPods"
+var LABEL_AUTO_SWITCH = "Auto-switch audio"
+var CAPTION_AUTO_SWITCH = "Switch audio to this device when playback starts"
 var LABEL_LEFT = "Left"
 var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
@@ -122,6 +124,7 @@ function defaultStatus() {
     adaptiveNoiseLevel: 0,
     oneBudANC: false,
     conversationalAwareness: false,
+    autoSwitch: true,
     heartRateEnabled: false,
     heartRateState: "off",
     heartRateBpm: null,
@@ -246,6 +249,7 @@ function parseStatus(raw) {
   status.adaptiveNoiseLevel = intOr(parsed.adaptive_noise_level, 0)
   status.oneBudANC = parsed.one_bud_anc_mode === true
   status.conversationalAwareness = parsed.conversational_awareness === true
+  status.autoSwitch = parsed.auto_switch !== false
   status.heartRateEnabled = parsed.heart_rate_enabled === true
   status.heartRateState = typeof parsed.heart_rate_state === "string" ? parsed.heart_rate_state : "off"
   status.heartRateBpm = typeof parsed.heart_rate_bpm === "number" ? Math.round(parsed.heart_rate_bpm) : null
@@ -316,8 +320,8 @@ function earChange(behavior) {
 
 // The switches, with the older daemon's verb where one exists; values is indexed off then on.
 function switchChange(key, on) {
-  var keys = ["conversational_awareness", "one_bud_anc", "heart_rate", "head_tracking"]
-  var verbNames = ["ca", "onebud", "", ""]
+  var keys = ["conversational_awareness", "one_bud_anc", "heart_rate", "head_tracking", "auto_switch"]
+  var verbNames = ["ca", "onebud", "", "", ""]
   var values = ["false", "true"]
   var at = keys.indexOf(key)
   if (at < 0) return null

@@ -17,6 +17,7 @@ pub(super) const CONVERSATION_AWARENESS: &str = "Conversation Awareness";
 pub(super) const ONE_BUD_ANC: &str = "One-Bud ANC";
 pub(super) const HEART_RATE: &str = "Heart rate";
 pub(super) const HEAD_TRACKING: &str = "Head tracking";
+pub(super) const AUTO_SWITCH: &str = "Auto-switch audio";
 pub(super) const EAR_DETECTION: &str = "Ear detection";
 pub(super) const ADAPTIVE_NOISE: &str = "Adaptive noise";
 pub(super) const NOT_CONNECTED: &str = "Not connected";

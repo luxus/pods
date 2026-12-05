@@ -340,9 +340,9 @@ fn an_event_with_bad_type_bits_invalidates_everything() {
 
 #[test]
 fn an_event_with_an_unknown_facility_invalidates_everything() {
-    const SINK_INPUT_FACILITY: u32 = 2;
+    const MODULE_FACILITY: u32 = 4;
 
-    let flags = SINK_INPUT_FACILITY | SubscriptionEventType::Changed.number();
+    let flags = MODULE_FACILITY | SubscriptionEventType::Changed.number();
     let event = subscription_event(EVENT_SEQ, flags);
     assert_eq!(message(&event), Ok(Message::Event(None)));
 }

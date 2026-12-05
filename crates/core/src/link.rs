@@ -16,6 +16,7 @@ use pods_proto::handshake::Handshake;
 use pods_proto::packets::{HANDSHAKE, REQUEST_NOTIFICATIONS};
 use pods_proto::sensor::SensorPacket;
 use pods_proto::uplink::UplinkState;
+use pods_proto::uplink::state::AudioSource;
 
 pub use commands::REPORT_HOLD_MS;
 pub use reports::SavedKeys;
@@ -133,6 +134,8 @@ pub enum Signal {
     Awareness(Awareness),
     /// The pods sent an `RTBuddy` sensor frame (`0x0017`).
     Sensor(SensorPacket),
+    /// The pods named the active audio source host and kind (`0x000e`).
+    AudioSource(AudioSource),
 }
 
 /// Where the session is, with the data each state needs.

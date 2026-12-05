@@ -72,7 +72,7 @@ impl Pods {
         let effects = self.policy.step(&self.state, fact, self.now);
         for effect in &effects {
             if let Effect::Audio(request) = effect {
-                self.audio.push(*request);
+                self.audio.push(request.clone());
             }
         }
         effects
@@ -139,6 +139,8 @@ fn restore_ids(requests: &[AudioRequest]) -> Vec<RestoreId> {
         .filter_map(|request| match request {
             AudioRequest::Restore(id) => Some(*id),
             AudioRequest::Follow(_)
+            | AudioRequest::WatchPlayback(_)
+            | AudioRequest::RoutePlayback { .. }
             | AudioRequest::SetVolume(..)
             | AudioRequest::RestoreVolume(..)
             | AudioRequest::CancelRestore => None,
@@ -235,7 +237,9 @@ pub(super) fn answer(
                 &Vec::<crate::daemon::audio::wire::fixture::SourceInfo>::new(),
             ),
         },
-        Command::GetSourceOutputInfoList => reply(seq, &Vec::<SourceOutputInfo>::new()),
+        Command::GetSourceOutputInfoList | Command::GetSinkInputInfoList => {
+            reply(seq, &Vec::<SourceOutputInfo>::new())
+        }
         _ => error(seq),
     }
 }
@@ -331,13 +335,14 @@ async fn hears(heard: &mut mpsc::UnboundedReceiver<CommandTag>, held: CommandTag
 /// What the adapter tells up to the first fact that is `last`, or in the policy's whole wait for a restore when none is.
 async fn told_through(
     facts: &mut mpsc::Receiver<Input>,
-    last: impl Fn(AudioFact) -> bool,
+    last: impl Fn(&AudioFact) -> bool,
 ) -> Vec<AudioFact> {
     let mut told = Vec::new();
     let through = async {
         while let Some(Input::Audio(fact)) = facts.recv().await {
+            let stop = last(&fact);
             told.push(fact);
-            if last(fact) {
+            if stop {
                 return;
             }
         }
@@ -347,7 +352,7 @@ async fn told_through(
     told
 }
 
-fn is_restored(fact: AudioFact) -> bool {
+fn is_restored(fact: &AudioFact) -> bool {
     matches!(fact, AudioFact::Restored(_))
 }
 
@@ -624,11 +629,11 @@ fn a_refused_card_list_after_a_miss_tells_the_server_down_again() {
             }
             panic!("the adapter disconnected before asking for the card list");
         });
-        let mut told = told_through(&mut facts, |fact| fact == AudioFact::Up).await;
+        let mut told = told_through(&mut facts, |fact| *fact == AudioFact::Up).await;
         assert_eq!(told, [AudioFact::Up]);
         refuse.send(()).unwrap();
         server.await.unwrap();
-        told.extend(told_through(&mut facts, |fact| fact == AudioFact::Down).await);
+        told.extend(told_through(&mut facts, |fact| *fact == AudioFact::Down).await);
         drop(requests);
         stop(adapter).await;
         told
@@ -715,7 +720,7 @@ fn a_follow_of_the_device_already_followed_undoes_the_suspend_left_on_its_sink()
         let restore = AudioRequest::Restore(id);
         following.requests.send(restore).await.unwrap();
         // The suspend's answer is held past the call timeout, so the server is lost with the sink left suspended.
-        let lost = told_through(&mut following.facts, |fact| fact == AudioFact::Down).await;
+        let lost = told_through(&mut following.facts, |fact| *fact == AudioFact::Down).await;
         assert_eq!(lost.last(), Some(&AudioFact::Down), "{lost:?}");
         assert_eq!(taken(&mut following.server.suspends), [true]);
         tell_to_follow(&following, DEVICE).await;
@@ -737,7 +742,7 @@ fn a_follow_of_another_device_ends_the_follow_of_the_one_before() {
         hears(&mut following.server.heard, held).await;
         tell_to_follow(&following, ANOTHER_DEVICE).await;
         following.server.release.send(()).unwrap();
-        told_through(&mut following.facts, |fact| fact == AudioFact::Sink(None)).await
+        told_through(&mut following.facts, |fact| *fact == AudioFact::Sink(None)).await
     });
     // The other device has no sink here, so a sink told for it would be the first device's, still followed.
     let [

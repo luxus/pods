@@ -88,6 +88,10 @@ const INTROSPECTED: &str = r#"
     <arg name="enabled" type="b" direction="in"/>
     <arg type="s" direction="out"/>
   </method>
+  <method name="SetAutoSwitch">
+    <arg name="enabled" type="b" direction="in"/>
+    <arg type="s" direction="out"/>
+  </method>
   <method name="SetMicrophone">
     <arg name="preference" type="s" direction="in"/>
     <arg type="s" direction="out"/>
@@ -115,6 +119,7 @@ const INTROSPECTED: &str = r#"
     <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
   </property>
   <property name="AudioServer" type="s" access="read"/>
+  <property name="AutoSwitch" type="b" access="read"/>
   <property name="Batteries" type="a{s(bby)}" access="read"/>
   <property name="Capabilities" type="as" access="read"/>
   <property name="Connected" type="b" access="read"/>

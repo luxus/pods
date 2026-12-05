@@ -78,6 +78,7 @@ pub(crate) fn read_command(payload: &[u8]) -> Result<(u32, Command)> {
         n if n == CommandTag::GetSourceInfoList.number() => Command::GetSourceInfoList,
         n if n == CommandTag::GetModuleInfoList.number() => Command::GetModuleInfoList,
         n if n == CommandTag::GetClientInfoList.number() => Command::GetClientInfoList,
+        n if n == CommandTag::GetSinkInputInfoList.number() => Command::GetSinkInputInfoList,
         n if n == CommandTag::GetSourceOutputInfoList.number() => Command::GetSourceOutputInfoList,
         n if n == CommandTag::Subscribe.number() => {
             Command::Subscribe(SubscriptionMask::from_bits_truncate(reader.u32()?))
@@ -89,11 +90,21 @@ pub(crate) fn read_command(payload: &[u8]) -> Result<(u32, Command)> {
                 volume: reader.channel_volume()?,
             })
         }
+        n if n == CommandTag::SetDefaultSink.number() => Command::SetDefaultSink(reader.name()?),
         n if n == CommandTag::SetDefaultSource.number() => {
             Command::SetDefaultSource(reader.name()?)
         }
         n if n == CommandTag::SubscribeEvent.number() => {
             Command::SubscribeEvent(read_event(&mut reader)?)
+        }
+        n if n == CommandTag::MoveSinkInput.number() => {
+            let stream_index = reader.u32()?;
+            let sink_index = reader.u32()?;
+            drop(reader.owned_string()?);
+            Command::MoveSinkInput(MoveSinkInputParams {
+                stream_index,
+                sink_index,
+            })
         }
         n if n == CommandTag::SuspendSink.number() => Command::SuspendSink(SuspendParams {
             device_index: reader.index()?,

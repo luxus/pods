@@ -115,7 +115,9 @@ impl Sensors {
                 self.stop_heart(state.connected, &mut effects);
                 self.stop_motion(state.connected, &mut effects);
             }
-            Fact::Link(Signal::Keys(_) | Signal::Uplink(_) | Signal::Awareness(_))
+            Fact::Link(
+                Signal::Keys(_) | Signal::Uplink(_) | Signal::Awareness(_) | Signal::AudioSource(_),
+            )
             | Fact::Sleep(_)
             | Fact::Audio(_)
             | Fact::Paused(..)

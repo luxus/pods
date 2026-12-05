@@ -8,7 +8,7 @@ use zbus::{OwnedVariant, Result, Variant, fdo, interface};
 
 use super::Commands;
 use super::labels::{
-    ADAPTIVE_NOISE, CONVERSATION_AWARENESS, EAR_DETECTION, HEAD_TRACKING, HEART_RATE,
+    ADAPTIVE_NOISE, AUTO_SWITCH, CONVERSATION_AWARENESS, EAR_DETECTION, HEAD_TRACKING, HEART_RATE,
     NOT_CONNECTED, ONE_BUD_ANC, Part, battery_rows, device_label, ear_choices,
     head_tracking_menu_label, heart_rate_menu_label, mnemonic_safe, mode_label, offered_modes,
 };
@@ -213,14 +213,7 @@ fn rows(state: &State, error: Option<&str>) -> Vec<Row> {
 
 fn add_switches(rows: &mut Vec<Row>, state: &State) {
     let caps = state.capabilities();
-    if caps.conversational_awareness
-        || caps.ear_detection
-        || caps.one_bud_anc
-        || caps.heart_rate
-        || caps.head_tracking
-    {
-        rows.push(Row::separator(9));
-    }
+    rows.push(Row::separator(9));
     for (id, label, available, selected, command) in [
         (
             10,
@@ -249,6 +242,13 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
             caps.head_tracking,
             state.head_tracking.enabled,
             Command::SetHeadTracking(!state.head_tracking.enabled),
+        ),
+        (
+            28,
+            mnemonic(AUTO_SWITCH, 'u'),
+            true,
+            state.auto_switch,
+            Command::SetAutoSwitch(!state.auto_switch),
         ),
     ] {
         if available {

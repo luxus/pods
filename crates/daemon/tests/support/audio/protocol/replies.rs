@@ -445,6 +445,78 @@ impl CommandReply for SourceOutputInfo {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct SinkInputInfo {
+    pub(crate) index: u32,
+    pub(crate) name: CString,
+    pub(crate) sink_index: u32,
+    pub(crate) sample_rate: u32,
+    pub(crate) cvolume: ChannelVolume,
+    pub(crate) muted: bool,
+    pub(crate) props: Props,
+    pub(crate) corked: bool,
+}
+
+impl CommandReply for SinkInputInfo {
+    fn write(&self, writer: &mut TagWriter<'_>, version: u16) -> io::Result<()> {
+        writer.u32(self.index);
+        writer.string(Some(&self.name));
+        writer.index(None);
+        writer.index(None);
+        writer.u32(self.sink_index);
+        writer.sample_and_map(self.sample_rate);
+        writer.channels(&self.cvolume);
+        writer.latency();
+        writer.latency();
+        writer.string(None);
+        writer.string(None);
+        writer.boolean(self.muted);
+        writer.props(&self.props)?;
+        if version >= RECORDER_CORKED_VERSION {
+            writer.boolean(self.corked);
+        }
+        if version >= RECORDER_VOLUME_VERSION {
+            writer.boolean(true);
+            writer.boolean(true);
+            writer.format(&Props::new())?;
+        }
+        Ok(())
+    }
+
+    // Sample: the sink-input record matching PipeWire's `fill_sink_input_info`.
+    fn read(reader: &mut Tags<'_>, version: u16) -> Result<Self> {
+        let index = reader.u32()?;
+        let name = reader.name()?;
+        reader.index()?;
+        reader.index()?;
+        let sink_index = reader.u32()?;
+        let sample_rate = reader.sample_and_map()?;
+        let cvolume = reader.channel_volume()?;
+        reader.skip_expected(tag::USEC)?;
+        reader.skip_expected(tag::USEC)?;
+        reader.owned_string()?;
+        reader.owned_string()?;
+        let muted = reader.boolean()?;
+        let props = reader.props()?;
+        let corked = version >= RECORDER_CORKED_VERSION && reader.boolean()?;
+        if version >= RECORDER_VOLUME_VERSION {
+            reader.boolean()?;
+            reader.boolean()?;
+            reader.format_props()?;
+        }
+        Ok(Self {
+            index,
+            name,
+            sink_index,
+            sample_rate,
+            cvolume,
+            muted,
+            props,
+            corked,
+        })
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CardInfo {
     pub(crate) index: u32,

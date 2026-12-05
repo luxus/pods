@@ -6,6 +6,7 @@ use pods_proto::keys::ProximityKeys;
 use pods_proto::model::Model;
 use pods_proto::packet::{Incoming, classify};
 use pods_proto::packets::REQUEST_PROXIMITY_KEYS;
+use pods_proto::uplink::state::audio_source;
 
 use std::time::Duration;
 
@@ -24,11 +25,12 @@ pub struct SavedKeys {
 impl Machine {
     /// Applies the report in one packet to `state`; a control report held back by an earlier write is dropped.
     pub(super) fn report(&mut self, state: &mut State, sdu: &[u8], now: Duration) -> Vec<Action> {
+        let source = audio_source(sdu).map(|src| Action::Signal(Signal::AudioSource(src)));
         // A packet no parser here reads, or one its parser refuses, changes nothing and is not logged.
         let Ok(incoming) = classify(sdu) else {
-            return Vec::new();
+            return source.into_iter().collect();
         };
-        match incoming {
+        let mut actions = match incoming {
             Incoming::Battery(report) => {
                 state.batteries.apply(&report);
                 self.case_reading = report.batteries.case;
@@ -78,7 +80,9 @@ impl Machine {
             Incoming::Awareness(awareness) => vec![Action::Signal(Signal::Awareness(awareness))],
             Incoming::Sensor(packet) => vec![Action::Signal(Signal::Sensor(packet))],
             Incoming::Uplink(_) | Incoming::Other { .. } | Incoming::Foreign => Vec::new(),
-        }
+        };
+        actions.extend(source);
+        actions
     }
 }
 

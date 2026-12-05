@@ -75,6 +75,7 @@ fn populated_state() -> State {
             reopen_calls: 13,
         },
         notifications: false,
+        auto_switch: false,
         microphone,
         mic_dictation: MicDictation::Armed,
         mic_models: MicModels::default(),
@@ -163,6 +164,7 @@ fn populated_state_lands_every_field_on_its_key() {
     expected["head_tracking_pitch"] = json!(-4);
     expected["head_tracking_yaw"] = json!(12);
     expected["head_tracking_roll"] = json!(2);
+    expected["auto_switch"] = json!(false);
     assert_eq!(status(&populated_state()), expected);
 }
 

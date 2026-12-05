@@ -66,10 +66,18 @@ pub(super) fn asked(
             profile: profile_name.to_string_lossy().into_owned(),
         },
         Command::GetSourceInfoList => Asked::SourceList,
+        Command::SetDefaultSink(name) => Asked::DefaultSink {
+            name: name.to_string_lossy().into_owned(),
+        },
         Command::SetDefaultSource(name) => Asked::DefaultSource {
             name: name.to_string_lossy().into_owned(),
         },
+        Command::GetSinkInputInfoList => Asked::PlaybackList,
         Command::GetSourceOutputInfoList => Asked::RecorderList,
+        Command::MoveSinkInput(params) => Asked::MovePlayback {
+            stream_index: params.stream_index,
+            sink_name: named(params.sink_index),
+        },
         Command::SuspendSink(SuspendParams {
             device_index: Some(index),
             device_name: None,

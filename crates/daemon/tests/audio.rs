@@ -41,6 +41,7 @@ mod tests {
                 mask: SubscriptionMask::SINK
                     | SubscriptionMask::SERVER
                     | SubscriptionMask::SOURCE
+                    | SubscriptionMask::SINK_INPUT
                     | SubscriptionMask::SOURCE_OUTPUT
                     | SubscriptionMask::CLIENT
                     | SubscriptionMask::CARD,
@@ -50,6 +51,7 @@ mod tests {
             Asked::CardList,
             Asked::ClientList,
             Asked::SourceList,
+            Asked::PlaybackList,
         ]
     }
 

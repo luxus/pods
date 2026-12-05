@@ -7,7 +7,7 @@ use std::fmt;
 use std::io::{self, ErrorKind};
 use std::iter;
 
-use pods_core::policy::audio::{Percent, SinkState};
+use pods_core::policy::audio::{Percent, PlaybackStream, SinkState};
 use pods_proto::addr::BdAddr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -44,6 +44,17 @@ const PROFILE_FIELDS: usize = 6;
 const BEFORE_PORT_PROFILES: usize = 6;
 /// Latency offset, availability group and type.
 const AFTER_PORT_PROFILES: usize = 3;
+/// Cap on playback stream list entries to bound one reply.
+const MAX_PLAYBACK_STREAMS: usize = 256;
+/// Name, module index and client index before a playback stream's sink index.
+const BEFORE_SINK_INPUT_SINK: usize = 3;
+/// Sample spec, channel map, volume, two latencies, resample method and driver before muted.
+const BEFORE_SINK_INPUT_MUTED: usize = 7;
+/// `has_volume`, `volume_writable` and format info after a playback stream's corked flag.
+const AFTER_SINK_INPUT_CORKED: usize = 3;
+const MEDIA_ROLE: &[u8] = b"media.role";
+const APPLICATION_NAME: &[u8] = b"application.name";
+const NODE_NAME: &[u8] = b"node.name";
 
 /// The percent that `Volume::NORM` stands for.
 const FULL: u64 = 100;
@@ -403,6 +414,63 @@ impl<'a> Tags<'a> {
             state,
         })
     }
+}
+
+/// Active desktop media playback streams from a `GetSinkInputInfoList` reply at protocol 35.
+pub(super) fn playback_streams(body: &[u8]) -> Result<Vec<PlaybackStream>, Malformed> {
+    let mut tags = Tags::new(body);
+    let mut streams = Vec::new();
+    for _ in 0..MAX_PLAYBACK_STREAMS {
+        if tags.is_empty() {
+            break;
+        }
+        if let Some(stream) = sink_input(&mut tags)? {
+            streams.push(stream);
+        }
+    }
+    streams.sort_unstable_by_key(|stream| stream.index);
+    Ok(streams)
+}
+
+fn sink_input(tags: &mut Tags<'_>) -> Result<Option<PlaybackStream>, Malformed> {
+    let index = tags.u32()?;
+    tags.skip_n(BEFORE_SINK_INPUT_SINK)?;
+    let sink_index = tags.u32()?;
+    tags.skip_n(BEFORE_SINK_INPUT_MUTED)?;
+    let muted = tags.boolean()?;
+    let mut role: Option<&[u8]> = None;
+    let mut app: Option<&[u8]> = None;
+    let mut node: Option<&[u8]> = None;
+    tags.properties(|key, _, value| {
+        let value = value.strip_suffix(&[0]).unwrap_or(value);
+        match key.to_bytes() {
+            MEDIA_ROLE => role = Some(value),
+            APPLICATION_NAME => app = Some(value),
+            NODE_NAME => node = Some(value),
+            _ => {}
+        }
+        Ok(())
+    })?;
+    let corked = tags.boolean()?;
+    tags.skip_n(AFTER_SINK_INPUT_CORKED)?;
+    if corked || muted || sink_index == protocol::INDEX_NONE || !eligible_playback(role, app, node)
+    {
+        return Ok(None);
+    }
+    Ok(Some(PlaybackStream { index, sink_index }))
+}
+
+fn eligible_playback(role: Option<&[u8]>, app: Option<&[u8]>, node: Option<&[u8]>) -> bool {
+    if app == Some(b"pods")
+        || node.is_some_and(|name| name.starts_with(b"pods") || name.starts_with(b"ee_"))
+    {
+        return false;
+    }
+    !role.is_some_and(|role| {
+        ["event", "notification", "test", "filter", "dsp"]
+            .iter()
+            .any(|ignored| role.eq_ignore_ascii_case(ignored.as_bytes()))
+    })
 }
 
 #[cfg(test)]

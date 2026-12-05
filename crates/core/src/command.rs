@@ -43,6 +43,7 @@ pub enum Command {
     SetOneBudAnc(bool),
     SetAdaptiveLevel(AdaptiveLevel),
     SetNotifications(bool),
+    SetAutoSwitch(bool),
     SetMicrophone(MicPref),
     SetHeartRate(bool),
     SetHeadTracking(bool),
@@ -178,6 +179,10 @@ pub fn apply(state: &mut State, command: &Command) -> Outcome {
         }
         Command::SetNotifications(enabled) => {
             state.notifications = enabled;
+            Outcome::Confirmed
+        }
+        Command::SetAutoSwitch(enabled) => {
+            state.auto_switch = enabled;
             Outcome::Confirmed
         }
         Command::SetMicrophone(preference) => {

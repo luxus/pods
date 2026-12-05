@@ -32,13 +32,14 @@ const VOLUME_CHANGES: usize = 10;
 const EVENT_SEQUENCE: u32 = u32::MAX;
 /// On the paused clock, an idle socket has had time to deliver the next immediate request.
 const QUIET: Duration = Duration::from_millis(1);
-const ALL_READS: [CommandTag; 6] = [
+const ALL_READS: [CommandTag; 7] = [
     CommandTag::GetServerInfo,
     CommandTag::GetSinkInfoList,
     CommandTag::GetCardInfoList,
     CommandTag::GetClientInfoList,
     CommandTag::GetSourceInfoList,
     CommandTag::GetSourceOutputInfoList,
+    CommandTag::GetSinkInputInfoList,
 ];
 const LIST: CommandTag = CommandTag::GetSourceOutputInfoList;
 const SOURCES: CommandTag = CommandTag::GetSourceInfoList;
@@ -121,6 +122,7 @@ impl AudioServer {
             CommandTag::GetSourceInfoList,
             CommandTag::SetDefaultSource,
             CommandTag::GetSourceOutputInfoList,
+            CommandTag::GetSinkInputInfoList,
         ] {
             let (seq, command) = read_request(&mut server.stream, &mut server.pending).await;
             server.answer(seq, &command).await;
@@ -131,6 +133,7 @@ impl AudioServer {
         assert_eq!(server.fact().await, AudioFact::Card(false));
         assert!(matches!(server.fact().await, AudioFact::Sink(Some(_))));
         assert_eq!(server.fact().await, AudioFact::Headset(false));
+        assert_eq!(server.fact().await, AudioFact::Playback(Vec::new()));
         server
     }
 
@@ -607,6 +610,7 @@ fn a_restore_asked_while_the_emptied_list_is_read_again_is_done_at_the_next_refr
             CommandTag::SuspendSink,
             CommandTag::GetSourceInfoList,
             LIST,
+            CommandTag::GetSinkInputInfoList,
         ]
     );
 }

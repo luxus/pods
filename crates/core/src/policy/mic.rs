@@ -282,13 +282,17 @@ impl Mic {
             }
             Fact::Link(Signal::Uplink(marker)) => self.marker(*marker, now, effects),
             Fact::Tick => self.tick(state, now, effects),
-            Fact::Audio(fact) => self.audio(*fact, state.audio_server, effects),
+            Fact::Audio(fact) => self.audio(fact, state.audio_server, effects),
             Fact::Sleep(edge) => self.sleep(*edge),
             Fact::Exit => self.exiting = true,
             Fact::Mic(MicFact::FirstAudio) => self.first_audio(now, effects),
             Fact::Mic(MicFact::Heard { packets }) => self.heard(state, *packets, now, effects),
             Fact::Link(
-                Signal::Up { .. } | Signal::Keys(_) | Signal::Awareness(_) | Signal::Sensor(_),
+                Signal::Up { .. }
+                | Signal::Keys(_)
+                | Signal::Awareness(_)
+                | Signal::Sensor(_)
+                | Signal::AudioSource(_),
             )
             | Fact::Changed
             | Fact::Paused(..)
@@ -344,9 +348,10 @@ impl Mic {
         }
     }
 
-    fn audio(&mut self, fact: AudioFact, server: AudioServer, effects: &mut Vec<Effect>) {
-        match fact {
+    fn audio(&mut self, fact: &AudioFact, server: AudioServer, effects: &mut Vec<Effect>) {
+        match *fact {
             AudioFact::Up
+            | AudioFact::Playback(_)
             | AudioFact::Headset(_)
             | AudioFact::Card(_)
             | AudioFact::Recording(_)

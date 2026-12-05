@@ -80,9 +80,15 @@ fn the_adapter_is_heard_only_while_a_device_is_followed() {
         (AudioFact::Down, AudioServer::Down),
     ];
     for (fact, reads) in reported {
-        assert_eq!(server_after(AudioServer::Down, &Fact::Audio(fact)), reads);
-        assert_eq!(server_after(AudioServer::Up, &Fact::Audio(fact)), reads);
-        let late = server_after(AudioServer::Idle, &Fact::Audio(fact));
+        assert_eq!(
+            server_after(AudioServer::Down, &Fact::Audio(fact.clone())),
+            reads
+        );
+        assert_eq!(
+            server_after(AudioServer::Up, &Fact::Audio(fact.clone())),
+            reads
+        );
+        let late = server_after(AudioServer::Idle, &Fact::Audio(fact.clone()));
         assert_eq!(late, AudioServer::Idle, "{fact:?}");
     }
 }

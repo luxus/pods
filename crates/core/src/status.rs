@@ -17,6 +17,7 @@ pub const CPP_KEY_COUNT: usize = 36;
 #[rustfmt::skip]
 pub const ADDITIVE_KEYS: &[&str] = &[
     "notifications_enabled",
+    "auto_switch",
     "audio_server",
     "advert_intake",
     "microphone",
@@ -112,6 +113,7 @@ pub fn to_status_object(state: &State) -> Value {
         ),
         ("lid_state", Value::from(state.lid_state.number())),
         ("notifications_enabled", Value::from(state.notifications)),
+        ("auto_switch", Value::from(state.auto_switch)),
         ("audio_server", Value::from(state.audio_server.word())),
         ("advert_intake", Value::from(state.advert_intake.word())),
         (

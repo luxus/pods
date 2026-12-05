@@ -508,6 +508,8 @@ fn asks(effects: Vec<Effect>) -> Vec<Asks> {
             | Effect::ResyncMic
             | Effect::Dictation(_)
             | Effect::LinkSend(_)
+            | Effect::SwitchConnect(_)
+            | Effect::SwitchAudio
             | Effect::Log(_)
             | Effect::Exited => {}
         }

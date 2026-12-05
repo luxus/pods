@@ -59,6 +59,16 @@ impl Machine {
     /// Connects the device whose keys resolved the advert: the tracked one, or from idle any device BlueZ knows.
     #[must_use]
     pub fn connect_when_worn(&self, state: &mut State, device: BdAddr) -> Option<(BdAddr, Call)> {
+        self.connect_candidate(state, device)
+    }
+
+    /// Connects a known device when desktop playback triggers auto-switch.
+    #[must_use]
+    pub fn connect_for_switch(&self, state: &mut State, device: BdAddr) -> Option<(BdAddr, Call)> {
+        self.connect_candidate(state, device)
+    }
+
+    fn connect_candidate(&self, state: &mut State, device: BdAddr) -> Option<(BdAddr, Call)> {
         if self.held || matches!(self.phase, Phase::Up { .. } | Phase::Stopped) {
             return None;
         }

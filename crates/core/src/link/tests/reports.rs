@@ -375,7 +375,17 @@ fn the_marker_becomes_a_signal() {
     sim.feed(Input::Up(0));
     // The pods' first burst holds a marker, which lands before the handshake ends.
     sim.feed(Input::Packet(state_marker(false).to_vec()));
-    assert_eq!(signals_from(&sim, 0), std::slice::from_ref(&stopped));
+    let uplinks = |sim: &Sim, from: usize| -> Vec<Signal> {
+        signals_from(sim, from)
+            .into_iter()
+            .filter(|signal| matches!(signal, Signal::Uplink(_)))
+            .collect()
+    };
+    assert_eq!(uplinks(&sim, 0), std::slice::from_ref(&stopped));
+    assert!(matches!(
+        signals_from(&sim, 0).as_slice(),
+        [Signal::Uplink(UplinkState::Stopped), Signal::AudioSource(_)]
+    ));
     sim.feed(Input::Packet(pods_samples::handshake_ack()));
     sim.feed(Input::Packet(pods_samples::features_ack()));
     let up = sim.signals.len();
@@ -390,7 +400,7 @@ fn the_marker_becomes_a_signal() {
         assert_eq!(sim.last(), NO_ACTIONS);
     }
     assert_eq!(
-        signals_from(&sim, up),
+        uplinks(&sim, up),
         [running.clone(), running, stopped.clone(), stopped]
     );
     assert_eq!(sim.state, before);

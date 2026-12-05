@@ -61,6 +61,7 @@ pub(super) fn disconnected(signal: &Signal, suspend: Suspend) -> Option<Notice> 
         | Signal::Keys(_)
         | Signal::Awareness(_)
         | Signal::Sensor(_)
+        | Signal::AudioSource(_)
         | Signal::Uplink(_) => None,
     }
 }

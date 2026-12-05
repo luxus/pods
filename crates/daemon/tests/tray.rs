@@ -480,6 +480,7 @@ mod tests {
                     "_Conversation Awareness",
                     "One-_Bud ANC",
                     "Head trac_king",
+                    "A_uto-switch audio",
                     "_Ear detection (Pause when one is out)"
                 ]
             );
@@ -543,6 +544,7 @@ mod tests {
                     "Right 100%",
                     "Case 50%",
                     "",
+                    "A_uto-switch audio",
                     "_Ear detection (Pause when one is out)"
                 ]
             );

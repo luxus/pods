@@ -48,6 +48,8 @@ Casing rules the table does not repeat:
 | `switch.heartrate.caption` | Measure your pulse while wearing AirPods | yes | yes | yes | no |
 | `switch.headtracking` | Head tracking | yes | yes | yes | yes |
 | `switch.headtracking.caption` | Track head movement while wearing AirPods | yes | yes | yes | no |
+| `switch.autoswitch` | Auto-switch audio | yes | no | no | yes |
+| `switch.autoswitch.caption` | Switch audio to this device when playback starts | yes | no | no | no |
 | `ear.title` | Ear detection | yes | yes | yes | yes |
 | `ear.buds.one` | Pause when one is out | yes | yes | yes | yes |
 | `ear.buds.both` | Pause when both are out | yes | yes | yes | yes |

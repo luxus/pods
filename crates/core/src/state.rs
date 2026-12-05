@@ -34,6 +34,8 @@ pub struct State {
     pub counters: Counters,
     /// Whether the policy sends desktop notices.
     pub notifications: bool,
+    /// Whether sustained desktop playback switches AirPods audio to this host.
+    pub auto_switch: bool,
     pub microphone: Microphone,
     pub mic_dictation: MicDictation,
     /// Models confirmed by an uplink answer or a successful dictation arm.
@@ -64,6 +66,7 @@ impl Default for State {
             counters: Counters::default(),
             // The C++ `Notifier` starts enabled.
             notifications: true,
+            auto_switch: true,
             microphone: Microphone::default(),
             mic_dictation: MicDictation::Off,
             mic_models: MicModels::default(),

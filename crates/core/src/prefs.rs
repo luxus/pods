@@ -21,6 +21,8 @@ const EAR_DETECTION_KEY: &str = "ear_detection";
 
 const NOTIFICATIONS_KEY: &str = "notifications";
 
+const AUTO_SWITCH_KEY: &str = "auto_switch";
+
 const MICROPHONE_KEY: &str = "microphone";
 
 const MIC_MODELS_KEY: &str = "mic_models";
@@ -116,9 +118,14 @@ fn is_model_number(text: &str) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool mirrors one persisted user setting key"
+)]
 pub struct Prefs {
     pub ear_detection: EarDetectionBehavior,
     pub notifications: bool,
+    pub auto_switch: bool,
     pub microphone: MicPref,
     pub mic_models: MicModels,
     pub heart_rate: bool,
@@ -137,6 +144,7 @@ impl Prefs {
         Self {
             ear_detection: state.ear_detection_behavior,
             notifications: state.notifications,
+            auto_switch: state.auto_switch,
             microphone: state.microphone.preference(),
             mic_models: state.mic_models.clone(),
             heart_rate: state.heart_rate.enabled,
@@ -150,6 +158,7 @@ impl Prefs {
         State {
             ear_detection_behavior: self.ear_detection,
             notifications: self.notifications,
+            auto_switch: self.auto_switch,
             microphone: Microphone::new(self.microphone),
             mic_models: self.mic_models,
             heart_rate: HeartRate {
@@ -171,6 +180,7 @@ pub enum PrefsError {
     Version,
     EarDetection,
     Notifications,
+    AutoSwitch,
     Microphone,
     MicModels,
     HeartRate,
@@ -184,6 +194,7 @@ impl fmt::Display for PrefsError {
             Self::Version => "no version 1",
             Self::EarDetection => "no ear_detection word",
             Self::Notifications => "no notifications switch",
+            Self::AutoSwitch => "no auto_switch switch",
             Self::Microphone => "no microphone word",
             Self::MicModels => "no mic_models list",
             Self::HeartRate => "no heart_rate switch",
@@ -215,6 +226,10 @@ pub fn parse(text: &str) -> Result<Prefs, PrefsError> {
         .get(NOTIFICATIONS_KEY)
         .and_then(Value::as_bool)
         .ok_or(PrefsError::Notifications)?;
+    let auto_switch = match object.get(AUTO_SWITCH_KEY) {
+        Some(flag) => flag.as_bool().ok_or(PrefsError::AutoSwitch)?,
+        None => true,
+    };
     let microphone = match object.get(MICROPHONE_KEY) {
         Some(word) => word
             .as_str()
@@ -238,6 +253,7 @@ pub fn parse(text: &str) -> Result<Prefs, PrefsError> {
     Ok(Prefs {
         ear_detection,
         notifications,
+        auto_switch,
         microphone,
         mic_models,
         heart_rate,
@@ -252,6 +268,7 @@ pub fn render(prefs: &Prefs) -> String {
         VERSION_KEY: VERSION,
         EAR_DETECTION_KEY: prefs.ear_detection.word(),
         NOTIFICATIONS_KEY: prefs.notifications,
+        AUTO_SWITCH_KEY: prefs.auto_switch,
         MICROPHONE_KEY: prefs.microphone.word(),
         MIC_MODELS_KEY: prefs.mic_models.0,
         HEART_RATE_KEY: prefs.heart_rate,

@@ -31,6 +31,8 @@ pub const ADAPTIVE_LEVEL: &str = "adaptive_level";
 
 pub const NOTIFICATIONS: &str = "notifications";
 
+pub const AUTO_SWITCH: &str = "auto_switch";
+
 pub const MICROPHONE: &str = "microphone";
 
 pub const HEART_RATE: &str = "heart_rate";
@@ -57,7 +59,7 @@ const MICROPHONE_WORDS: [&str; 3] = [
     MicPref::Off.word(),
 ];
 
-const KEYS: [(&str, Family); 9] = [
+const KEYS: [(&str, Family); 10] = [
     (NOISE, Family::Words("noise", &NOISE_WORDS)),
     (EAR_DETECTION, Family::Words("ear", &EAR_WORDS)),
     (CONVERSATIONAL_AWARENESS, Family::Switch("ca")),
@@ -67,6 +69,7 @@ const KEYS: [(&str, Family); 9] = [
         NOTIFICATIONS,
         Family::DaemonSwitch(Command::SetNotifications),
     ),
+    (AUTO_SWITCH, Family::DaemonSwitch(Command::SetAutoSwitch)),
     (MICROPHONE, Family::Microphone),
     (HEART_RATE, Family::DaemonSwitch(Command::SetHeartRate)),
     (
@@ -136,6 +139,7 @@ pub fn action(name: &str) -> Result<Command, CommandError> {
             | Command::SetOneBudAnc(_)
             | Command::SetAdaptiveLevel(_)
             | Command::SetNotifications(_)
+            | Command::SetAutoSwitch(_)
             | Command::SetMicrophone(_)
             | Command::SetHeartRate(_)
             | Command::SetHeadTracking(_)

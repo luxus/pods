@@ -154,6 +154,7 @@ mod tests {
             ("Capabilities", Variant::from(capabilities)),
             ("StatusJson", Variant::from(line.trim_end().to_owned())),
             ("AudioServer", Variant::from(word("audio_server"))),
+            ("AutoSwitch", Variant::from(flag(&document["auto_switch"]))),
             ("AdvertIntake", Variant::from(word("advert_intake"))),
             ("Microphone", Variant::from(word("microphone"))),
             ("Mic", Variant::from(word("mic"))),

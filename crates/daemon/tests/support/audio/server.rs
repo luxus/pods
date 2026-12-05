@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use crate::support::audio::protocol::{
     AuthReply, ChannelVolume, Command, CommandTag, DEFAULT_SINK, DeviceLookup, MAX_VERSION,
-    PulseError, ServerInfo, SetCardProfileParams, SetClientNameReply, SetDeviceVolumeParams,
-    SinkInfo, SinkState, SubscriptionEvent, SubscriptionEventFacility, SubscriptionEventType,
-    SubscriptionMask, SuspendParams, Volume,
+    MoveSinkInputParams, Props, PulseError, ServerInfo, SetCardProfileParams, SetClientNameReply,
+    SetDeviceVolumeParams, SinkInfo, SinkInputInfo, SinkState, SubscriptionEvent,
+    SubscriptionEventFacility, SubscriptionEventType, SubscriptionMask, SuspendParams, Volume,
 };
 
 use super::Asked;
@@ -38,7 +38,7 @@ mod asked;
 use asked::asked;
 
 /// The commands the fake answers; any other is refused with `PulseError::Command`.
-const UNDERSTOOD: [CommandTag; 15] = [
+const UNDERSTOOD: [CommandTag; 18] = [
     CommandTag::Auth,
     CommandTag::SetClientName,
     CommandTag::GetClientInfoList,
@@ -46,13 +46,16 @@ const UNDERSTOOD: [CommandTag; 15] = [
     CommandTag::GetSinkInfo,
     CommandTag::GetSinkInfoList,
     CommandTag::SetSinkVolume,
+    CommandTag::SetDefaultSink,
     CommandTag::Subscribe,
     CommandTag::GetCardInfo,
     CommandTag::GetCardInfoList,
     CommandTag::SetCardProfile,
     CommandTag::GetSourceInfoList,
     CommandTag::SetDefaultSource,
+    CommandTag::GetSinkInputInfoList,
     CommandTag::GetSourceOutputInfoList,
+    CommandTag::MoveSinkInput,
     CommandTag::SuspendSink,
 ];
 
@@ -101,6 +104,8 @@ pub(super) struct State {
     sinks: Vec<Sink>,
     default: Option<u32>,
     next_sink: u32,
+    playbacks: Vec<SinkInputInfo>,
+    next_playback: u32,
     pub(super) cards: Cards,
     pub(super) listed_clients: Clients,
     pub(super) capture: Capture,
@@ -332,6 +337,75 @@ impl State {
             self.default = Some(index);
             self.announce_server_change();
         }
+    }
+
+    pub(super) fn default_sink_name(&self) -> Option<String> {
+        self.default
+            .and_then(|index| self.sinks.iter().find(|sink| sink.index == index))
+            .map(|sink| sink.name.to_string_lossy().into_owned())
+    }
+
+    pub(super) fn add_playback(
+        &mut self,
+        target_sink: &str,
+        role: Option<&str>,
+        app_name: Option<&str>,
+        corked: bool,
+        muted: bool,
+    ) -> u32 {
+        let sink_index = self.sinks[self.named(target_sink)].index;
+        let index = self.next_playback;
+        self.next_playback = self.next_playback.saturating_add(1);
+        let mut props = Props::new();
+        if let Some(role) = role {
+            props.set_bytes(
+                c"media.role",
+                CString::new(role).unwrap().as_bytes_with_nul(),
+            );
+        }
+        if let Some(app_name) = app_name {
+            props.set_bytes(
+                c"application.name",
+                CString::new(app_name).unwrap().as_bytes_with_nul(),
+            );
+        }
+        self.playbacks.push(SinkInputInfo {
+            index,
+            name: c"playback".to_owned(),
+            sink_index,
+            sample_rate: 48_000,
+            cvolume: uniform_volume(Volume::NORM),
+            muted,
+            props,
+            corked,
+        });
+        self.announce(
+            SubscriptionEventFacility::SinkInput,
+            SubscriptionEventType::New,
+            Some(index),
+        );
+        index
+    }
+
+    pub(super) fn remove_playback(&mut self, index: u32) {
+        self.playbacks.retain(|stream| stream.index != index);
+        self.announce(
+            SubscriptionEventFacility::SinkInput,
+            SubscriptionEventType::Removed,
+            Some(index),
+        );
+    }
+
+    pub(super) fn playback_sink(&self, index: u32) -> Option<String> {
+        let sink_index = self
+            .playbacks
+            .iter()
+            .find(|stream| stream.index == index)?
+            .sink_index;
+        self.sinks
+            .iter()
+            .find(|sink| sink.index == sink_index)
+            .map(|sink| sink.name.to_string_lossy().into_owned())
     }
 
     pub(super) fn announce_server_change(&mut self) {
@@ -624,9 +698,18 @@ impl State {
                 return Ok(());
             }
             Command::GetSourceInfoList => wire::reply(seq, &self.capture.sources(), version),
+            Command::SetDefaultSink(name) => {
+                self.answer_default_sink(id, seq, &name);
+                return Ok(());
+            }
             Command::SetDefaultSource(_) => self.default_source(seq),
+            Command::GetSinkInputInfoList => wire::reply(seq, &self.playbacks, version),
             Command::GetSourceOutputInfoList => {
                 wire::reply(seq, &self.capture.recorders(), version)
+            }
+            Command::MoveSinkInput(params) => {
+                self.move_sink_input(id, seq, params);
+                return Ok(());
             }
             Command::SuspendSink(SuspendParams {
                 device_index: Some(index),
@@ -640,6 +723,43 @@ impl State {
         };
         self.send(id, bytes);
         Ok(())
+    }
+
+    fn answer_default_sink(&mut self, id: u32, seq: u32, name: &CStr) {
+        if let Some(pos) = self.position(name) {
+            let index = self.sinks[pos].index;
+            let ack = wire::ack(seq);
+            self.send(id, ack);
+            if self.default != Some(index) {
+                self.default = Some(index);
+                self.announce_server_change();
+            }
+            return;
+        }
+        self.send(id, wire::error(seq, PulseError::NoEntity));
+    }
+
+    fn move_sink_input(&mut self, id: u32, seq: u32, params: MoveSinkInputParams) {
+        let sink_exists = self
+            .sinks
+            .iter()
+            .any(|sink| sink.index == params.sink_index);
+        let stream_pos = self
+            .playbacks
+            .iter()
+            .position(|stream| stream.index == params.stream_index);
+        if sink_exists && let Some(pos) = stream_pos {
+            let ack = wire::ack(seq);
+            self.send(id, ack);
+            self.playbacks[pos].sink_index = params.sink_index;
+            self.announce(
+                SubscriptionEventFacility::SinkInput,
+                SubscriptionEventType::Changed,
+                Some(params.stream_index),
+            );
+            return;
+        }
+        self.send(id, wire::error(seq, PulseError::NoEntity));
     }
 
     fn server_info(&self) -> ServerInfo {

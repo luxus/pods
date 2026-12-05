@@ -562,6 +562,9 @@ Deno.test("Omarchy plugin model and contrast", () => {
   check("headTrackingCaption off", Model.headTrackingCaption("off", null, null, null), Model.CAPTION_HEAD_TRACKING)
   check("switchChange heart_rate", Model.switchChange("heart_rate", true), { key: "heart_rate", value: "true", verb: "" })
   check("switchChange head_tracking", Model.switchChange("head_tracking", false), { key: "head_tracking", value: "false", verb: "" })
+  check("switchChange auto_switch", Model.switchChange("auto_switch", false), { key: "auto_switch", value: "false", verb: "" })
+  check("default autoSwitch", Model.parseStatus('{"schema_version":1,"connected":true}').autoSwitch, true)
+  check("explicit autoSwitch false", Model.parseStatus('{"schema_version":1,"connected":true,"auto_switch":false}').autoSwitch, false)
 
   // n, then c and b while n is still running: no change waits on another control's change.
   const caOn = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", true), value: true }

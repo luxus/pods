@@ -23,11 +23,15 @@ pub(super) struct VolumeWrite {
 }
 
 impl VolumeWrite {
-    pub(super) fn queued(request: AudioRequest) -> Option<Self> {
-        let (target, stamp) = match request {
+    pub(super) fn queued(request: &AudioRequest) -> Option<Self> {
+        let (target, stamp) = match *request {
             AudioRequest::SetVolume(percent, stamp) => (Target::Lower(percent), stamp),
             AudioRequest::RestoreVolume(_, stamp) => (Target::Restore, stamp),
-            AudioRequest::Follow(_) | AudioRequest::Restore(_) | AudioRequest::CancelRestore => {
+            AudioRequest::Follow(_)
+            | AudioRequest::WatchPlayback(_)
+            | AudioRequest::RoutePlayback { .. }
+            | AudioRequest::Restore(_)
+            | AudioRequest::CancelRestore => {
                 return None;
             }
         };
@@ -45,7 +49,7 @@ impl VolumeWrite {
     fn channels(
         self,
         device: BdAddr,
-        reading: Reading,
+        reading: &Reading,
         saved: Option<&Saved>,
     ) -> Option<(ChannelVolume, Saved)> {
         let channels = reading.channels;
@@ -94,8 +98,9 @@ impl VolumeWrite {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Reading {
+    pub(super) name: Vec<u8>,
     pub(super) fact: SinkFact,
     channels: ChannelVolume,
 }
@@ -134,7 +139,7 @@ impl Volumes {
         device: BdAddr,
         pending: &mut Option<VolumeWrite>,
         connection: &mut Connection,
-        reading: Option<Reading>,
+        reading: Option<&Reading>,
         stale: &mut SubscriptionMask,
     ) -> Result<Observed, Lost> {
         let mut observed = Observed::Unchanged;
@@ -261,6 +266,7 @@ pub(super) fn device_sink(
         let is_default = default == Some(sink.name);
         if is_default || found.is_none() {
             found = Some(Reading {
+                name: sink.name.to_vec(),
                 fact: SinkFact {
                     index: sink.index,
                     is_default,

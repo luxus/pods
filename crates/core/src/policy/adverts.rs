@@ -15,6 +15,23 @@ use crate::state::{AdvertIntake, LidState, State};
 
 const CONNECT_COOLDOWN_MS: u64 = 30_000;
 const MANUAL_HOLD_CLEAR_MS: u64 = 10_000;
+const ADVERT_FRESH_MS: u64 = 25_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Hold {
+    #[default]
+    None,
+    Explicit,
+    External,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AdvertObservation {
+    device: BdAddr,
+    worn: bool,
+    connection: ConnectionState,
+    at: Duration,
+}
 
 /// The log line of a wear edge that dials nothing, followed by its reason: `link: worn, no connect: cooldown`.
 pub const WORN_NO_CONNECT_LINE: &str = "link: worn, no connect";
@@ -54,8 +71,9 @@ pub(super) struct Adverts {
     link_up: bool,
     was_worn: Option<bool>,
     last_connect: Option<Duration>,
-    manual_hold: bool,
+    hold: Hold,
     out_since: Option<Duration>,
+    last_seen: Option<AdvertObservation>,
     /// The case percent the last advert decrypted, until the driver takes it.
     case_reading: Option<Charge>,
     /// Why the last wear edge dialed nothing, until the policy logs it.
@@ -103,6 +121,12 @@ impl Adverts {
         }
         let device = saved.device?;
         let worn = state.ear.any_in_ear();
+        self.last_seen = Some(AdvertObservation {
+            device,
+            worn,
+            connection,
+            at: now,
+        });
         let edge = self.was_worn.replace(worn) == Some(false) && worn;
         self.clear_hold(worn, in_case, now);
         let cooled = self.last_connect.is_none_or(|last| {
@@ -110,7 +134,7 @@ impl Adverts {
         });
         let skipped = if connection != ConnectionState::Disconnected {
             Some("the advert does not report disconnection")
-        } else if self.manual_hold {
+        } else if self.hold != Hold::None {
             Some("held after a disconnect")
         } else if !cooled {
             Some("cooldown")
@@ -133,12 +157,19 @@ impl Adverts {
     }
 
     pub(super) fn manual_disconnect(&mut self) {
-        self.manual_hold = true;
+        self.hold = Hold::Explicit;
+        self.interrupt_wear_observation();
+    }
+
+    pub(super) fn external_disconnect(&mut self) {
+        if self.hold != Hold::Explicit {
+            self.hold = Hold::External;
+        }
         self.interrupt_wear_observation();
     }
 
     pub(super) const fn manual_disconnect_held(&self) -> bool {
-        self.manual_hold
+        !matches!(self.hold, Hold::None)
     }
 
     pub(super) fn interrupt_wear_observation(&mut self) {
@@ -146,8 +177,51 @@ impl Adverts {
         self.out_since = None;
     }
 
+    pub(super) fn clear_observation(&mut self) {
+        self.last_seen = None;
+    }
+
+    pub(super) fn prune(&mut self, now: Duration) {
+        if self
+            .last_seen
+            .is_some_and(|obs| now.saturating_sub(obs.at) >= Duration::from_millis(ADVERT_FRESH_MS))
+        {
+            self.last_seen = None;
+        }
+    }
+
+    pub(super) fn switch_candidate(&self, now: Duration) -> Option<BdAddr> {
+        let obs = self.last_seen?;
+        if self.link_up || self.hold == Hold::Explicit || !obs.worn {
+            return None;
+        }
+        if now.saturating_sub(obs.at) >= Duration::from_millis(ADVERT_FRESH_MS) {
+            return None;
+        }
+        matches!(
+            obs.connection,
+            ConnectionState::Disconnected | ConnectionState::Idle | ConnectionState::Music
+        )
+        .then_some(obs.device)
+    }
+
+    pub(super) fn switch_deadline(&self) -> Option<Duration> {
+        let obs = self.last_seen?;
+        if self.link_up || self.hold == Hold::Explicit || !obs.worn {
+            return None;
+        }
+        matches!(
+            obs.connection,
+            ConnectionState::Disconnected | ConnectionState::Idle | ConnectionState::Music
+        )
+        .then(|| {
+            obs.at
+                .saturating_add(Duration::from_millis(ADVERT_FRESH_MS))
+        })
+    }
+
     fn clear_hold(&mut self, worn: bool, in_case: bool, now: Duration) {
-        if !self.manual_hold {
+        if self.hold == Hold::None {
             return;
         }
         if !worn {
@@ -158,7 +232,7 @@ impl Adverts {
                 now.saturating_sub(since) >= Duration::from_millis(MANUAL_HOLD_CLEAR_MS)
             })
         {
-            self.manual_hold = false;
+            self.hold = Hold::None;
             self.out_since = None;
         } else if worn {
             self.out_since = None;
@@ -171,11 +245,16 @@ impl Adverts {
         match signal {
             Signal::Up { .. } => {
                 self.link_up = true;
-                self.manual_hold = false;
+                self.hold = Hold::None;
+                self.last_seen = None;
                 self.interrupt_wear_observation();
             }
             Signal::Down => self.link_up = false,
-            Signal::Lost { .. } | Signal::Uplink(_) | Signal::Awareness(_) | Signal::Sensor(_) => {}
+            Signal::Lost { .. }
+            | Signal::Uplink(_)
+            | Signal::Awareness(_)
+            | Signal::Sensor(_)
+            | Signal::AudioSource(_) => {}
             Signal::Keys(keys) => {
                 if self.keys.as_ref() != Some(keys) {
                     self.interrupt_wear_observation();

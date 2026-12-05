@@ -641,6 +641,7 @@ fn reset_device_clears_the_link_fields_and_keeps_preferences() {
             ..Default::default()
         },
         notifications: false,
+        auto_switch: false,
         microphone: Microphone::new(MicPref::Off),
         mic_dictation: crate::state::MicDictation::Off,
         mic_models: confirmed_models(),

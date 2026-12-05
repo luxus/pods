@@ -2,6 +2,7 @@
 
 mod adverts;
 pub mod audio;
+mod autoswitch;
 mod battery;
 pub mod dictation;
 mod ducking;
@@ -23,6 +24,7 @@ use crate::state::{AdvertIntake, State};
 use adverts::Adverts;
 pub use adverts::{MonitorFact, Sighting, WORN_NO_CONNECT_LINE};
 use audio::{AudioFact, AudioRequest, Card};
+use autoswitch::AutoSwitch;
 use battery::Latches;
 use dictation::Dictation;
 pub use dictation::{DictationFact, DictationRequest};
@@ -78,6 +80,10 @@ pub enum Effect {
     Dictation(DictationRequest),
     /// Sent directly on the open control channel.
     LinkSend(Vec<u8>),
+    /// Connect paired AirPods for incoming playback when no link is up yet.
+    SwitchConnect(BdAddr),
+    /// Request BlueZ audio profile connect when linked AirPods lack an audio card.
+    SwitchAudio,
     /// A line for the daemon's log.
     Log(String),
     /// Both microphone paths are done, so the daemon may stop.
@@ -91,6 +97,7 @@ pub struct Policy {
     suspend: Suspend,
     ear: Ear,
     adverts: Adverts,
+    autoswitch: AutoSwitch,
     ducking: Ducking,
     mic: Mic,
     dictation: Dictation,
@@ -140,6 +147,12 @@ impl Policy {
 
     pub fn manual_disconnect(&mut self) {
         self.adverts.manual_disconnect();
+        self.autoswitch.manual_disconnect();
+    }
+
+    pub fn external_disconnect(&mut self, now: Duration) {
+        self.adverts.external_disconnect();
+        self.autoswitch.external_disconnect(now);
     }
 
     /// Whether adverts still hold wear-triggered reconnects after a manual disconnect.
@@ -189,6 +202,7 @@ impl Policy {
                 | Signal::Keys(_)
                 | Signal::Awareness(_)
                 | Signal::Sensor(_)
+                | Signal::AudioSource(_)
                 | Signal::Uplink(UplinkState::Stopped),
             )
             | Fact::Advert(_)
@@ -208,6 +222,7 @@ impl Policy {
     /// `state` is the state after the step the fact comes from; `now` is on the link machine's clock.
     #[must_use]
     pub fn step(&mut self, state: &State, fact: Fact, now: Duration) -> Vec<Effect> {
+        self.adverts.prune(now);
         self.card.step(&fact, state.audio_server, now);
         let mic = self.step_mic(state, &fact, now);
         let ducking = self.ducking.step_at(state, &fact, now);
@@ -222,7 +237,11 @@ impl Policy {
             Fact::Monitor(MonitorFact::Interrupted | MonitorFact::Unavailable)
         ) {
             self.adverts.interrupt_wear_observation();
+            self.adverts.clear_observation();
         }
+        let autoswitch =
+            self.autoswitch
+                .step(state, &fact, self.adverts.switch_candidate(now), now);
         let mut effects = match fact {
             Fact::Link(Signal::Keys(keys)) => vec![Effect::StoreKeys(keys)],
             Fact::Link(signal) => {
@@ -245,7 +264,7 @@ impl Policy {
                 effects.extend(self.ear.tick(now).map(Effect::Media));
                 effects
             }
-            Fact::Audio(fact) => Vec::from_iter(self.ear.audio(fact, now).map(Effect::Media)),
+            Fact::Audio(fact) => Vec::from_iter(self.ear.audio(&fact, now).map(Effect::Media)),
             Fact::Paused(era, players) => {
                 Vec::from_iter(self.ear.paused(era, players).map(Effect::Media))
             }
@@ -264,6 +283,7 @@ impl Policy {
         effects.extend(ducking);
         effects.extend(mic);
         effects.extend(sensors);
+        effects.extend(autoswitch);
         // After the fact, so a window that closes with the link up is forgotten in the same step.
         if state.connected {
             self.suspend.relinked();
@@ -352,6 +372,8 @@ impl Policy {
             .chain(self.ducking.deadline())
             .chain(self.card.deadline())
             .chain(self.sensors.deadline())
+            .chain(self.autoswitch.deadline())
+            .chain(self.adverts.switch_deadline())
             .min()
     }
 

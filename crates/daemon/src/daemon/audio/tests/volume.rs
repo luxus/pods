@@ -44,10 +44,13 @@ fn a_pending_volume_write_holds_the_queue_end() {
     let (sender, mut receiver) = queue();
     sender.try_send(set_volume(Percent::FULL, 1)).unwrap();
     drop(sender);
+    let mut watch_playback = false;
     let mut requests = Requests {
         queue: &mut receiver,
         restore: Restore::Clear,
         volume: None,
+        route: None,
+        watch_playback: &mut watch_playback,
     };
     let mut context = Context::from_waker(Waker::noop());
     assert_eq!(requests.poll_next(&mut context), Poll::Pending);
@@ -109,13 +112,13 @@ fn a_duck_dropped_on_a_non_default_sink_acknowledges_the_write() {
         let list = sink_list(&[(&name, &[NORM])]);
         let speakers_are_default = device_sink(&list, OUTPUT, None).unwrap();
         let mut volume = Volumes::default();
-        let mut pending = VolumeWrite::queued(set_volume(Percent::new(20).unwrap(), 1));
+        let mut pending = VolumeWrite::queued(&set_volume(Percent::new(20).unwrap(), 1));
         let observed = volume
             .apply(
                 DEVICE.parse().unwrap(),
                 &mut pending,
                 &mut connection,
-                speakers_are_default,
+                speakers_are_default.as_ref(),
                 &mut SubscriptionMask::empty(),
             )
             .await
@@ -129,7 +132,7 @@ fn a_duck_dropped_on_a_non_default_sink_acknowledges_the_write() {
         let manual = protocol_volume(Percent::new(20).unwrap()).as_u32();
         let list = sink_list(&[(&name, &[manual])]);
         let manual = device_sink(&list, OUTPUT, None).unwrap();
-        pending = VolumeWrite::queued(AudioRequest::RestoreVolume(
+        pending = VolumeWrite::queued(&AudioRequest::RestoreVolume(
             Percent::FULL,
             VolumeStamp {
                 epoch: 0,
@@ -141,7 +144,7 @@ fn a_duck_dropped_on_a_non_default_sink_acknowledges_the_write() {
                 DEVICE.parse().unwrap(),
                 &mut pending,
                 &mut connection,
-                manual,
+                manual.as_ref(),
                 &mut SubscriptionMask::empty(),
             )
             .await
@@ -175,18 +178,20 @@ fn a_dropped_duck_acknowledges_the_write_after_a_finished_restore() {
         let mut volume = Volumes::default();
         let mut stale = SubscriptionMask::empty();
 
-        let mut pending = VolumeWrite::queued(set_volume(lowered, 1));
+        let mut pending = VolumeWrite::queued(&set_volume(lowered, 1));
         volume
             .apply(
                 device,
                 &mut pending,
                 &mut connection,
-                device_sink(&original, OUTPUT, Some(OUTPUT)).unwrap(),
+                device_sink(&original, OUTPUT, Some(OUTPUT))
+                    .unwrap()
+                    .as_ref(),
                 &mut stale,
             )
             .await
             .unwrap();
-        pending = VolumeWrite::queued(AudioRequest::RestoreVolume(
+        pending = VolumeWrite::queued(&AudioRequest::RestoreVolume(
             Percent::FULL,
             VolumeStamp {
                 epoch: 0,
@@ -198,7 +203,7 @@ fn a_dropped_duck_acknowledges_the_write_after_a_finished_restore() {
                 device,
                 &mut pending,
                 &mut connection,
-                device_sink(&ducked, OUTPUT, Some(OUTPUT)).unwrap(),
+                device_sink(&ducked, OUTPUT, Some(OUTPUT)).unwrap().as_ref(),
                 &mut stale,
             )
             .await
@@ -210,13 +215,13 @@ fn a_dropped_duck_acknowledges_the_write_after_a_finished_restore() {
             epoch: 0,
             writes: 3,
         };
-        pending = VolumeWrite::queued(AudioRequest::SetVolume(lowered, stamp));
+        pending = VolumeWrite::queued(&AudioRequest::SetVolume(lowered, stamp));
         let observed = volume
             .apply(
                 device,
                 &mut pending,
                 &mut connection,
-                device_sink(&original, OUTPUT, None).unwrap(),
+                device_sink(&original, OUTPUT, None).unwrap().as_ref(),
                 &mut stale,
             )
             .await
@@ -263,13 +268,13 @@ fn a_duck_replacing_a_queued_restore_keeps_the_original_channels() {
         let device = DEVICE.parse().unwrap();
         let mut volume = Volumes::default();
         let mut stale = SubscriptionMask::empty();
-        let mut pending = VolumeWrite::queued(set_volume(lowered, 1));
+        let mut pending = VolumeWrite::queued(&set_volume(lowered, 1));
         volume
             .apply(
                 device,
                 &mut pending,
                 &mut connection,
-                Some(original),
+                Some(&original),
                 &mut stale,
             )
             .await
@@ -278,20 +283,32 @@ fn a_duck_replacing_a_queued_restore_keeps_the_original_channels() {
         let restore = |writes| {
             AudioRequest::RestoreVolume(original.fact.volume, VolumeStamp { epoch: 0, writes })
         };
-        pending = VolumeWrite::queued(restore(2));
+        pending = VolumeWrite::queued(&restore(2));
         assert!(
             pending
-                .replace(VolumeWrite::queued(set_volume(lowered, 3)).unwrap())
+                .replace(VolumeWrite::queued(&set_volume(lowered, 3)).unwrap())
                 .is_some()
         );
         volume
-            .apply(device, &mut pending, &mut connection, ducked, &mut stale)
+            .apply(
+                device,
+                &mut pending,
+                &mut connection,
+                ducked.as_ref(),
+                &mut stale,
+            )
             .await
             .unwrap();
 
-        pending = VolumeWrite::queued(restore(4));
+        pending = VolumeWrite::queued(&restore(4));
         volume
-            .apply(device, &mut pending, &mut connection, ducked, &mut stale)
+            .apply(
+                device,
+                &mut pending,
+                &mut connection,
+                ducked.as_ref(),
+                &mut stale,
+            )
             .await
             .unwrap();
         replies.await.unwrap();
@@ -322,7 +339,15 @@ fn a_volume_wake_keeps_a_card_change_read_during_a_call() {
         let state = watch::channel(State::default()).1;
         let device = DEVICE.parse().unwrap();
         let (card_id, _cards) = watch::channel(None);
-        let mut follower = Follower::new(&inputs, &mut queue, device, state, &card_id);
+        let mut watch_playback = false;
+        let mut follower = Follower::new(
+            &inputs,
+            &mut queue,
+            device,
+            state,
+            &card_id,
+            &mut watch_playback,
+        );
         let check = tokio::spawn(async move {
             let mut server = open_with_sink(&listener, &mut facts).await;
             notify_change(&mut server, SubscriptionEventFacility::Card, CARD_INDEX).await;
@@ -362,7 +387,15 @@ fn a_missing_sink_retry_does_not_duck_the_replacement() {
         let state = watch::channel(State::default()).1;
         let device = DEVICE.parse().unwrap();
         let (card_id, _cards) = watch::channel(None);
-        let mut follower = Follower::new(&inputs, &mut queue, device, state, &card_id);
+        let mut watch_playback = false;
+        let mut follower = Follower::new(
+            &inputs,
+            &mut queue,
+            device,
+            state,
+            &card_id,
+            &mut watch_playback,
+        );
         let check = tokio::spawn(async move {
             let mut server = open_with_sink(&listener, &mut facts).await;
             requests.try_send(set_volume(Percent::FULL, 1)).unwrap();
@@ -406,7 +439,15 @@ fn two_missing_sink_refusals_drop_only_the_pending_write() {
         let state = watch::channel(State::default()).1;
         let device = DEVICE.parse().unwrap();
         let (card_id, _cards) = watch::channel(None);
-        let mut follower = Follower::new(&inputs, &mut queue, device, state, &card_id);
+        let mut watch_playback = false;
+        let mut follower = Follower::new(
+            &inputs,
+            &mut queue,
+            device,
+            state,
+            &card_id,
+            &mut watch_playback,
+        );
         let check = tokio::spawn(async move {
             let mut server = open_with_sink(&listener, &mut facts).await;
             requests.try_send(set_volume(Percent::FULL, 1)).unwrap();
@@ -468,7 +509,15 @@ fn a_volume_write_refused_for_another_reason_disconnects() {
         let state = watch::channel(State::default()).1;
         let device = DEVICE.parse().unwrap();
         let (card_id, _cards) = watch::channel(None);
-        let mut follower = Follower::new(&inputs, &mut queue, device, state, &card_id);
+        let mut watch_playback = false;
+        let mut follower = Follower::new(
+            &inputs,
+            &mut queue,
+            device,
+            state,
+            &card_id,
+            &mut watch_playback,
+        );
         let check = tokio::spawn(async move {
             let mut server = open_with_sink(&listener, &mut facts).await;
             requests.try_send(set_volume(Percent::FULL, 1)).unwrap();
@@ -507,7 +556,15 @@ async fn check_new_sink(during: RequestDuring) {
     let state = watch::channel(State::default()).1;
     let device = DEVICE.parse().unwrap();
     let (card_id, _cards) = watch::channel(None);
-    let mut follower = Follower::new(&inputs, &mut queue, device, state, &card_id);
+    let mut watch_playback = false;
+    let mut follower = Follower::new(
+        &inputs,
+        &mut queue,
+        device,
+        state,
+        &card_id,
+        &mut watch_playback,
+    );
     let check = tokio::spawn(async move {
         let mut server = open_with_sink(&listener, &mut facts).await;
 
@@ -639,6 +696,11 @@ async fn open_with_sink(listener: &UnixListener, facts: &mut mpsc::Receiver<Inpu
         Some(Input::Audio(AudioFact::Headset(false)))
     ));
     answer_command(&mut server, CommandTag::GetSourceInfoList).await;
+    answer_command(&mut server, CommandTag::GetSinkInputInfoList).await;
+    assert!(matches!(
+        facts.recv().await,
+        Some(Input::Audio(AudioFact::Playback(_)))
+    ));
     server
 }
 

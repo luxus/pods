@@ -455,12 +455,13 @@ impl Driver {
         let now = self.started.elapsed();
         let actions = self.machine.step(&mut next, event, now);
         reports::log_asked_again(before, &actions, &next);
-        if external_disconnect
-            || actions.iter().any(|action| {
-                matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
-            })
-        {
+        let explicit_disconnect = actions.iter().any(|action| {
+            matches!(action, Action::Call { call, .. } if call.action == DeviceAction::Disconnect)
+        });
+        if explicit_disconnect {
             self.policy.manual_disconnect();
+        } else if external_disconnect {
+            self.policy.external_disconnect(now);
         }
         self.log_progress(before, &next);
         let mut facts = Vec::new();
@@ -483,7 +484,7 @@ impl Driver {
             self.policy.apply(&mut next, fact);
         }
         let held = self.policy.manual_disconnect_held();
-        let effects: Vec<Effect> = facts
+        let mut effects: Vec<Effect> = facts
             .into_iter()
             .flat_map(|fact| self.policy.step(&next, fact, now))
             .collect();
@@ -495,6 +496,7 @@ impl Driver {
         {
             self.policy.manual_disconnect();
         }
+        let switch_calls = self.take_switch_calls(&mut next, &mut effects, now);
         let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.policy.show_sensors(&mut next);
@@ -502,6 +504,9 @@ impl Driver {
         self.publish(next);
         for action in actions {
             self.execute(action);
+        }
+        for (device, call, for_audio) in switch_calls {
+            self.call(device, call, !for_audio, for_audio);
         }
         if let Some((device, call)) = audio_ask {
             self.call(device, call, false, true);
@@ -533,6 +538,7 @@ impl Driver {
         if next != last {
             effects.extend(self.policy.step(&next, Fact::Changed, now));
         }
+        let switch_calls = self.take_switch_calls(&mut next, &mut effects, now);
         let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
         self.policy.show_sensors(&mut next);
@@ -542,10 +548,57 @@ impl Driver {
             self.policy.connect_attempted(now);
             self.call(device, call, true, false);
         }
+        for (device, call, for_audio) in switch_calls {
+            self.call(device, call, !for_audio, for_audio);
+        }
         if let Some((device, call)) = audio_ask {
             self.call(device, call, false, true);
         }
         self.route_effects(effects);
+    }
+
+    fn take_switch_calls(
+        &mut self,
+        next: &mut State,
+        effects: &mut Vec<Effect>,
+        now: Duration,
+    ) -> Vec<(BdAddr, Call, bool)> {
+        let mut calls = Vec::new();
+        effects.retain(|effect| match *effect {
+            Effect::SwitchConnect(device) => {
+                if self.exit.is_none()
+                    && let Some((device, call)) = self.machine.connect_for_switch(next, device)
+                {
+                    self.policy.connect_attempted(now);
+                    calls.push((device, call, false));
+                }
+                false
+            }
+            Effect::SwitchAudio => {
+                if self.exit.is_none()
+                    && !self.policy.manual_disconnect_held()
+                    && let Some((device, call)) = self.machine.connect_for_audio(next)
+                {
+                    self.policy.audio_asked();
+                    calls.push((device, call, true));
+                }
+                false
+            }
+            Effect::Notify(_)
+            | Effect::Wake
+            | Effect::Audio(_)
+            | Effect::StoreKeys(_)
+            | Effect::Media(_)
+            | Effect::Monitor(_)
+            | Effect::Uplink(_)
+            | Effect::Mic(_)
+            | Effect::ResyncMic
+            | Effect::Dictation(_)
+            | Effect::LinkSend(_)
+            | Effect::Log(_)
+            | Effect::Exited => true,
+        });
+        calls
     }
 
     /// Publishes preferences and state only when each changes.
@@ -609,6 +662,7 @@ impl Driver {
             }
             Effect::Dictation(request) => self.outlets.dictation.offer(request),
             Effect::LinkSend(sdu) => self.send(&sdu),
+            Effect::SwitchConnect(_) | Effect::SwitchAudio => {}
             Effect::Log(line) => log(&line),
             Effect::Exited => {
                 if let Some(exit) = &mut self.exit {

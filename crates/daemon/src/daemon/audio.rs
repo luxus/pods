@@ -1,5 +1,7 @@
 //! Reads the followed device's sink, capture clients and card profile, applies sink requests and selects the default source.
 
+mod connection;
+mod playback;
 mod streams;
 mod volume;
 mod wire;
@@ -14,13 +16,13 @@ use std::pin::pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use connection::Connection;
+use playback::PlaybackWatcher;
 use pods_core::policy::audio::{
-    AUDIO_CALL_TIMEOUT_MS, AudioFact, AudioRequest, RESTORE_HOLD_MS, RestoreId, SinkFact,
-    SinkState, VolumeStamp, card_name, sink_prefix,
+    AUDIO_CALL_TIMEOUT_MS, AudioFact, AudioRequest, PlaybackStream, RESTORE_HOLD_MS, RestoreId,
+    SinkFact, SinkState, VolumeStamp, card_name, sink_prefix,
 };
-use pods_core::state::State;
 use pods_proto::addr::BdAddr;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -28,11 +30,10 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::link::{Input, STOP_WAIT_MS};
 use super::log;
+use pods_core::state::State;
 use volume::{Observed, VolumeWrite, Volumes};
-use wire::protocol::{
-    AuthParams, Command, CommandTag, Prop, Props, PulseError, SubscriptionMask, SuspendParams,
-};
-use wire::{Frame, Malformed, Message, PROTOCOL_VERSION, read_frame, take_frame, write_frame};
+use wire::protocol::{Command, CommandTag, PulseError, SubscriptionMask};
+use wire::{Malformed, PROTOCOL_VERSION};
 
 /// The driver asks once per link signal, and the adapter takes each request at once.
 pub(super) const REQUEST_QUEUE: usize = 8;
@@ -64,6 +65,7 @@ const CAPTURE_EVENTS: SubscriptionMask =
 /// Facilities read by the follower on this connection.
 const EVENTS: SubscriptionMask = VOLUME_REFRESH
     .union(CAPTURE_EVENTS)
+    .union(SubscriptionMask::SINK_INPUT)
     .union(SubscriptionMask::CLIENT)
     .union(SubscriptionMask::CARD);
 
@@ -102,13 +104,25 @@ pub(super) async fn run(
 ) {
     let socket = runtime_dir.join(SOCKET);
     let mut followed = None;
+    let mut watch_playback = false;
     let mut saved = Vec::new();
     loop {
-        let request = match followed {
-            None => requests.recv().await,
-            Some(device) => {
-                let mut session =
-                    Follower::new(&inputs, &mut requests, device, state.clone(), &card_id);
+        let request = match (followed, watch_playback) {
+            (None, false) => requests.recv().await,
+            (None, true) => {
+                PlaybackWatcher::new(&inputs, &mut requests)
+                    .run(&socket)
+                    .await
+            }
+            (Some(device), _) => {
+                let mut session = Follower::new(
+                    &inputs,
+                    &mut requests,
+                    device,
+                    state.clone(),
+                    &card_id,
+                    &mut watch_playback,
+                );
                 session.volume.saved = saved;
                 let Left::Request(request) = session.follow(&socket).await;
                 saved = session.volume.saved;
@@ -117,6 +131,7 @@ pub(super) async fn run(
         };
         match request {
             Some(AudioRequest::Follow(device)) => followed = device,
+            Some(AudioRequest::WatchPlayback(watch)) => watch_playback = watch,
             // Nothing is followed, so no sink is left to restore.
             Some(AudioRequest::Restore(id)) => {
                 if inputs
@@ -129,6 +144,7 @@ pub(super) async fn run(
             }
             Some(
                 AudioRequest::CancelRestore
+                | AudioRequest::RoutePlayback { .. }
                 | AudioRequest::SetVolume(..)
                 | AudioRequest::RestoreVolume(..),
             ) => {}
@@ -228,22 +244,31 @@ enum Restore {
 /// Requests that use the connection stay here until the current read ends.
 struct Requests<'a> {
     queue: &'a mut mpsc::Receiver<AudioRequest>,
+    watch_playback: &'a mut bool,
     restore: Restore,
     volume: Option<VolumeWrite>,
+    route: Option<Vec<u32>>,
 }
 
 impl Requests<'_> {
     fn poll_next(&mut self, context: &mut Context<'_>) -> Poll<Option<AudioRequest>> {
         // Finish this write before taking another request, including an end of the queue at shutdown.
-        if self.volume.is_some() {
+        if self.volume.is_some() || self.route.is_some() {
             return Poll::Pending;
         }
         loop {
             match self.queue.poll_recv(context) {
+                Poll::Ready(Some(AudioRequest::WatchPlayback(watch))) => {
+                    *self.watch_playback = watch;
+                }
+                Poll::Ready(Some(AudioRequest::RoutePlayback { streams })) => {
+                    self.route = Some(streams);
+                    return Poll::Pending;
+                }
                 Poll::Ready(Some(AudioRequest::Restore(id))) => self.restore = Restore::Asked(id),
                 Poll::Ready(Some(AudioRequest::CancelRestore)) => self.restore = Restore::Clear,
                 Poll::Ready(Some(
-                    request @ (AudioRequest::SetVolume(..) | AudioRequest::RestoreVolume(..)),
+                    ref request @ (AudioRequest::SetVolume(..) | AudioRequest::RestoreVolume(..)),
                 )) => {
                     self.volume = VolumeWrite::queued(request);
                     return Poll::Pending;
@@ -276,7 +301,10 @@ impl Requests<'_> {
             if let Poll::Ready(request) = self.poll_next(context) {
                 return Poll::Ready(Err(Left::Request(request)));
             }
-            if self.volume.is_some() || matches!(self.restore, Restore::Asked(_)) {
+            if self.volume.is_some()
+                || self.route.is_some()
+                || matches!(self.restore, Restore::Asked(_))
+            {
                 return Poll::Ready(Ok(None));
             }
             work.as_mut().poll(context).map(|done| Ok(Some(done)))
@@ -308,6 +336,7 @@ struct Follower<'a> {
     headset: Option<bool>,
     /// Whether the device's card was in the last list read on this connection.
     listed: Option<bool>,
+    playback_told: Option<Vec<PlaybackStream>>,
 }
 
 impl<'a> Follower<'a> {
@@ -317,13 +346,16 @@ impl<'a> Follower<'a> {
         device: BdAddr,
         state: watch::Receiver<State>,
         card_id: &'a watch::Sender<Option<CardId>>,
+        watch_playback: &'a mut bool,
     ) -> Self {
         Self {
             inputs,
             requests: Requests {
                 queue,
+                watch_playback,
                 restore: Restore::Clear,
                 volume: None,
+                route: None,
             },
             device,
             prefix: sink_prefix(device).into_bytes(),
@@ -339,6 +371,7 @@ impl<'a> Follower<'a> {
             hint: false,
             headset: None,
             listed: None,
+            playback_told: None,
         }
     }
 
@@ -359,6 +392,7 @@ impl<'a> Follower<'a> {
                 // The driver forgot the sink at the link's up, so it is told again even when unchanged.
                 Left::Request(request) if request == again => {
                     self.told = Told::Nothing;
+                    self.playback_told = None;
                     self.volume.reset_stamp();
                     default_source_attempted = false;
                 }
@@ -376,6 +410,7 @@ impl<'a> Follower<'a> {
         if std::mem::take(&mut self.up) || self.misses == 0 {
             // The next connection reads the sink afresh, so it is told again even when unchanged.
             self.told = Told::Nothing;
+            self.playback_told = None;
             self.volume.reset_stamp();
             self.recording = streams::Recording::default();
             self.hint = false;
@@ -387,6 +422,7 @@ impl<'a> Follower<'a> {
         loop {
             // The policy chooses any recovery write after it hears the next sink reading.
             self.requests.volume = None;
+            self.requests.route = None;
             if let Restore::Asked(id) = self.requests.restore {
                 if self.suspended {
                     self.requests.restore = Restore::Resuming(id);
@@ -413,28 +449,19 @@ impl<'a> Follower<'a> {
         let mut connection = self.requests.watched(Connection::open(socket)).await?;
         self.headset = None;
         self.listed = None;
+        self.playback_told = None;
         let mut stale = EVENTS;
         let mut read = false;
         let mut default_sink = None;
+        let mut sink_name: Option<Vec<u8>> = None;
         let mut sink: Option<SinkFact> = None;
+        let mut playback: Vec<PlaybackStream> = Vec::new();
 
         let mut capture = streams::CaptureList::new(default_source_attempted);
         loop {
-            let change = if stale.is_empty() {
-                let changed = connection.changed(&mut self.state, &capture.name);
-                self.requests.waited(changed).await?
-            } else {
-                self.requests.waited(future::ready(Ok(stale))).await?
-            };
-            let refresh = change.transpose()?.unwrap_or_else(|| {
-                if self.requests.volume.is_some()
-                    && !matches!(self.requests.restore, Restore::Asked(_))
-                {
-                    stale | VOLUME_REFRESH
-                } else {
-                    EVENTS
-                }
-            });
+            let refresh = self
+                .next_refresh(&mut connection, &capture.name, &mut stale)
+                .await?;
             stale = SubscriptionMask::empty();
             if refresh.contains(SubscriptionMask::SERVER) {
                 let default = connection.call(&Command::GetServerInfo, &mut stale, |body| {
@@ -448,10 +475,13 @@ impl<'a> Follower<'a> {
                     volume::device_sink(body, &self.prefix, default_sink.as_deref())
                 });
                 let listed = self.requests.watched(listed).await?;
-                if sink.is_some_and(|last| Some(last.index) != listed.map(|next| next.fact.index)) {
+                if sink.is_some_and(|last| {
+                    Some(last.index) != listed.as_ref().map(|next| next.fact.index)
+                }) {
                     self.volume.reset_stamp();
                 }
-                sink = listed.map(|reading| SinkFact {
+                sink_name = listed.as_ref().map(|reading| reading.name.clone());
+                sink = listed.as_ref().map(|reading| SinkFact {
                     volume_stamp: self.volume.stamp,
                     ..reading.fact
                 });
@@ -469,7 +499,7 @@ impl<'a> Follower<'a> {
                             self.device,
                             &mut self.requests.volume,
                             &mut connection,
-                            listed,
+                            listed.as_ref(),
                             &mut stale,
                         )
                         .await?;
@@ -486,21 +516,7 @@ impl<'a> Follower<'a> {
                 read = true;
                 self.misses = 0;
             }
-            if matches!(observed, Observed::Adjusted) {
-                self.tell(AudioFact::VolumeAdjusted).await;
-            }
-            if let Observed::Skipped(stamp) = observed {
-                self.tell(AudioFact::VolumeSkipped(stamp)).await;
-            }
-            let confirmed = matches!(observed, Observed::Publish | Observed::Skipped(_));
-            if confirmed && let Some(sink) = &mut sink {
-                // This sample settles a restore without a later write changing it.
-                sink.volume_stamp = self.volume.stamp;
-            }
-            if confirmed || self.told != Told::Sink(sink.map(unstamped)) {
-                self.told = Told::Sink(sink.map(unstamped));
-                self.tell(AudioFact::Sink(sink)).await;
-            }
+            self.publish_sink_state(&mut sink, observed).await;
             // Lift a block only after the current want and sink are known.
             if !headset {
                 self.tell_headset(false).await;
@@ -508,7 +524,63 @@ impl<'a> Follower<'a> {
             self.restore(&mut connection, sink, &mut stale).await?;
             self.refresh_recorders(&mut connection, refresh, &mut stale, &mut capture, sink)
                 .await?;
+            if refresh.contains(SubscriptionMask::SINK_INPUT) {
+                playback = self.refresh_playback(&mut connection, &mut stale).await?;
+            }
+            self.route_requested(
+                &mut connection,
+                sink,
+                sink_name.as_deref(),
+                &playback,
+                &mut default_sink,
+                &mut stale,
+            )
+            .await?;
         }
+    }
+
+    async fn publish_sink_state(&mut self, sink: &mut Option<SinkFact>, observed: Observed) {
+        if matches!(observed, Observed::Adjusted) {
+            self.tell(AudioFact::VolumeAdjusted).await;
+        }
+        if let Observed::Skipped(stamp) = observed {
+            self.tell(AudioFact::VolumeSkipped(stamp)).await;
+        }
+        let confirmed = matches!(observed, Observed::Publish | Observed::Skipped(_));
+        if confirmed && let Some(sink) = sink {
+            // This sample settles a restore without a later write changing it.
+            sink.volume_stamp = self.volume.stamp;
+        }
+        if confirmed || self.told != Told::Sink(sink.map(unstamped)) {
+            self.told = Told::Sink(sink.map(unstamped));
+            self.tell(AudioFact::Sink(*sink)).await;
+        }
+    }
+
+    async fn next_refresh(
+        &mut self,
+        connection: &mut Connection,
+        capture_name: &str,
+        stale: &mut SubscriptionMask,
+    ) -> Result<SubscriptionMask, Ended> {
+        let change = if stale.is_empty() {
+            let changed = connection.changed(&mut self.state, capture_name);
+            self.requests.waited(changed).await?
+        } else {
+            self.requests.waited(future::ready(Ok(*stale))).await?
+        };
+        Ok(change.transpose()?.unwrap_or_else(|| {
+            if self.requests.volume.is_some() && !matches!(self.requests.restore, Restore::Asked(_))
+            {
+                *stale | VOLUME_REFRESH
+            } else if self.requests.route.is_some()
+                && !matches!(self.requests.restore, Restore::Asked(_))
+            {
+                *stale | VOLUME_REFRESH | SubscriptionMask::SINK_INPUT
+            } else {
+                EVENTS
+            }
+        }))
     }
 
     fn publish_card_id(&self, device_id: Option<u32>) {
@@ -642,149 +714,6 @@ fn unstamped(sink: SinkFact) -> SinkFact {
 enum Told {
     Nothing,
     Sink(Option<SinkFact>),
-}
-
-/// One connection past its opening exchange.
-struct Connection {
-    stream: UnixStream,
-    seq: u32,
-    pending: Vec<u8>,
-}
-
-impl Connection {
-    /// Connects, authorises, names the client and subscribes, each step within the call timeout.
-    async fn open(socket: &Path) -> Result<Self, Lost> {
-        let stream = within(async { Ok(UnixStream::connect(socket).await?) }).await?;
-        let mut connection = Self {
-            stream,
-            seq: 0,
-            pending: Vec::new(),
-        };
-        // Before the subscription no event can come.
-        let mut stale = SubscriptionMask::empty();
-        let auth = Command::Auth(AuthParams {
-            version: PROTOCOL_VERSION,
-            cookie: vec![0; COOKIE_LENGTH],
-            ..AuthParams::default()
-        });
-        let granted = connection
-            .call(&auth, &mut stale, wire::auth_version)
-            .await?;
-        if granted < PROTOCOL_VERSION {
-            return Err(Lost::OldProtocol(granted));
-        }
-        let mut name = Props::new();
-        name.set(Prop::ApplicationName, CLIENT_NAME);
-        let named = Command::SetClientName(name);
-        connection.call(&named, &mut stale, |_| Ok(())).await?;
-        let subscribe = Command::Subscribe(EVENTS);
-        connection.call(&subscribe, &mut stale, |_| Ok(())).await?;
-        Ok(connection)
-    }
-
-    async fn suspend(
-        &mut self,
-        index: u32,
-        suspend: bool,
-        stale: &mut SubscriptionMask,
-    ) -> Result<(), Lost> {
-        let command = Command::SuspendSink(SuspendParams {
-            device_index: Some(index),
-            device_name: None,
-            suspend,
-        });
-        self.call(&command, stale, |_| Ok(())).await
-    }
-
-    /// As `next_event`, ended also by the source's name moving from the `read` one, which no event of the server tells.
-    async fn changed(
-        &mut self,
-        state: &mut watch::Receiver<State>,
-        read: &str,
-    ) -> Result<SubscriptionMask, Lost> {
-        let mut renamed = pin!(async {
-            let moved = state.wait_for(|state| state.mic_source() != read);
-            let hub_gone = moved.await.is_err();
-            // corner: the daemon is stopping, so the name moves no more
-            if hub_gone {
-                future::pending::<()>().await;
-            }
-        });
-        let mut event = pin!(self.next_event());
-        poll_fn(|context| {
-            if renamed.as_mut().poll(context).is_ready() {
-                return Poll::Ready(Ok(SubscriptionMask::SOURCE));
-            }
-            event.as_mut().poll(context)
-        })
-        .await
-    }
-
-    /// Waits for an event or the loss, folding in any other events already buffered with it.
-    async fn next_event(&mut self) -> Result<SubscriptionMask, Lost> {
-        let mut changed = SubscriptionMask::empty();
-        loop {
-            let frame = if changed.is_empty() {
-                read_frame(&mut self.stream, &mut self.pending).await?
-            } else if let Some(frame) = take_frame(&mut self.pending)? {
-                frame
-            } else {
-                return Ok(changed);
-            };
-            match wire::message(&frame)? {
-                Message::Event(event) => changed |= event.unwrap_or(EVENTS),
-                Message::Other => {}
-                Message::Reply { seq, .. } | Message::Refused { seq, .. } => {
-                    return Err(Lost::Unasked(seq));
-                }
-            }
-        }
-    }
-
-    /// Sends `command` and reads to its answer within the call timeout, an event meanwhile marking `stale`.
-    async fn call<T>(
-        &mut self,
-        command: &Command,
-        stale: &mut SubscriptionMask,
-        parse: impl FnOnce(&[u8]) -> Result<T, Malformed>,
-    ) -> Result<T, Lost> {
-        let seq = self.seq;
-        self.seq = self.seq.wrapping_add(1);
-        within(async {
-            write_frame(&mut self.stream, &Frame::request(seq, command)?).await?;
-            loop {
-                let frame = read_frame(&mut self.stream, &mut self.pending).await?;
-                match wire::message(&frame)? {
-                    Message::Event(event) => *stale |= event.unwrap_or(EVENTS),
-                    Message::Other => {}
-                    Message::Reply {
-                        seq: answered,
-                        body,
-                    } if answered == seq => {
-                        return Ok(parse(body)?);
-                    }
-                    Message::Refused {
-                        seq: answered,
-                        code,
-                    } if answered == seq => {
-                        let command = command.tag();
-                        return Err(Lost::Refused { command, code });
-                    }
-                    Message::Reply { seq: answered, .. }
-                    | Message::Refused { seq: answered, .. } => {
-                        return Err(Lost::Unasked(answered));
-                    }
-                }
-            }
-        })
-        .await
-    }
-}
-
-async fn within<T>(work: impl Future<Output = Result<T, Lost>>) -> Result<T, Lost> {
-    timeout(Duration::from_millis(AUDIO_CALL_TIMEOUT_MS), work)
-        .await
-        .unwrap_or(Err(Lost::Timeout))
 }
 
 #[cfg(test)]
