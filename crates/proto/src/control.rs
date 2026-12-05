@@ -16,6 +16,8 @@ pub struct ControlId(pub u8);
 impl ControlId {
     /// From `docs/control_commands.md` of librepods-org/librepods: automatic, left or right microphone.
     pub const MIC_SIDE: Self = Self(0x01);
+    /// Claims multipoint accessory focus so AirPods Pro 3 serve `RTBuddy` sensor streams.
+    pub const SENSOR_FOCUS: Self = Self(0x06);
     /// Value is the noise mode plus one.
     pub const NOISE_CONTROL: Self = Self(0x0D);
     pub const ONE_BUD_ANC: Self = Self(0x1B);

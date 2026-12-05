@@ -132,7 +132,7 @@ pub struct SensorPacket {
     pub seq: u32,
     pub log_type: u32,
     pub descriptors: Vec<AnnouncedService>,
-    pub command: Option<SensorCommand>,
+    pub commands: Vec<SensorCommand>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,7 +367,7 @@ fn decode_sensor_data_wx(mut bytes: &[u8]) -> Option<SensorPacket> {
     let mut seq = 0_u32;
     let mut log_type = 0_u32;
     let mut descriptors = Vec::new();
-    let mut command = None;
+    let mut commands = Vec::new();
 
     while !bytes.is_empty() {
         let tag = read_varint(&mut bytes)?;
@@ -389,7 +389,7 @@ fn decode_sensor_data_wx(mut bytes: &[u8]) -> Option<SensorPacket> {
                 let (entry, rest) = bytes.split_at_checked(len)?;
                 bytes = rest;
                 if let Some(parsed) = decode_sensor_command(entry) {
-                    command = Some(parsed);
+                    commands.push(parsed);
                 }
             }
             (_, _) => skip_field(&mut bytes, wire)?,
@@ -400,7 +400,7 @@ fn decode_sensor_data_wx(mut bytes: &[u8]) -> Option<SensorPacket> {
         seq,
         log_type,
         descriptors,
-        command,
+        commands,
     })
 }
 
@@ -807,7 +807,7 @@ mod tests {
 
             let pkt = build_command_packet(3, 3, SERVICE_HEARTRATE, &payload);
             let parsed = parse(&pkt).unwrap().unwrap();
-            assert_eq!(parsed.command.unwrap().service, SERVICE_HEARTRATE);
+            assert_eq!(parsed.commands[0].service, SERVICE_HEARTRATE);
         }
 
         let mut low_bpm = [0_u8; 18];
@@ -960,6 +960,41 @@ mod tests {
                 yaw: 0,
                 roll: 0,
             }
+        );
+    }
+
+    #[test]
+    fn parses_multiple_sensor_commands_in_one_packet() {
+        let hr_payload = decode_hex("0164c3060002300dce4ca606000000100000");
+        let motion_payload = decode_hex(
+            "019876dc53a60600000304831b04850c00000000435bbf30100000000081f8c2962d00fafffbff0500508403260d09f9ff000004003ffc41007001",
+        );
+
+        let mut cmd_hr = Vec::new();
+        write_varint_field(&mut cmd_hr, 1, u64::from(SERVICE_HEARTRATE_V2));
+        write_len_delimited(&mut cmd_hr, 3, &hr_payload);
+
+        let mut cmd_motion = Vec::new();
+        write_varint_field(&mut cmd_motion, 1, u64::from(SERVICE_DEVMOTION6));
+        write_len_delimited(&mut cmd_motion, 3, &motion_payload);
+
+        let mut proto = Vec::new();
+        write_varint_field(&mut proto, 1, 99);
+        write_varint_field(&mut proto, 2, 1);
+        write_len_delimited(&mut proto, 7, &cmd_hr);
+        write_len_delimited(&mut proto, 7, &cmd_motion);
+
+        let pkt = encode_sensor_data_wx(&proto);
+        let parsed = parse(&pkt).unwrap().unwrap();
+        assert_eq!(parsed.commands.len(), 2);
+        assert_eq!(parsed.commands[0].service, SERVICE_HEARTRATE_V2);
+        assert_eq!(parsed.commands[1].service, SERVICE_DEVMOTION6);
+        assert_eq!(
+            HeartRateSample::parse(&parsed.commands[0].payload),
+            Some(HeartRateSample {
+                bpm: 100,
+                confidence: 0xc3,
+            })
         );
     }
 }

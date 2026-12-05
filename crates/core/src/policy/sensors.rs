@@ -66,6 +66,7 @@ enum LinkProbe {
     #[default]
     Idle,
     Requested,
+    FocusClaimed,
     Opened,
 }
 
@@ -265,7 +266,12 @@ impl Sensors {
         }
         if !packet.descriptors.is_empty() {
             let (heart_changed, motion_changed) = self.discover_descriptors(packet);
-            if heart_changed && !matches!(self.heart, HeartStream::Idle) {
+            if heart_changed
+                && matches!(
+                    self.heart,
+                    HeartStream::Waiting { .. } | HeartStream::Active { .. }
+                )
+            {
                 self.stop_heart(state.connected, effects);
                 self.reconcile_heart(state, now, effects);
             }
@@ -274,7 +280,7 @@ impl Sensors {
                 self.reconcile_motion(state, now, effects);
             }
         }
-        if let Some(command) = &packet.command {
+        for command in &packet.commands {
             if self.accepts_heart_service(command.service)
                 && !matches!(self.heart, HeartStream::Idle)
                 && let Some(sample) = HeartRateSample::parse(&command.payload)
@@ -418,6 +424,18 @@ impl Sensors {
         })
     }
 
+    fn ensure_sensor_focus(&mut self, effects: &mut Vec<Effect>) {
+        if !self.heart_descriptor_seen
+            && !self.motion_descriptor_seen
+            && matches!(self.probe, LinkProbe::Idle | LinkProbe::Requested)
+        {
+            effects.push(Effect::LinkSend(
+                ControlCommand::switch(ControlId::SENSOR_FOCUS, true).encode(),
+            ));
+            self.probe = LinkProbe::FocusClaimed;
+        }
+    }
+
     fn reconcile_heart(&mut self, state: &State, now: Duration, effects: &mut Vec<Effect>) {
         let want = state.connected
             && state.heart_rate.enabled
@@ -428,6 +446,7 @@ impl Sensors {
             return;
         }
         if matches!(self.heart, HeartStream::Idle) {
+            self.ensure_sensor_focus(effects);
             self.start_heart_opening(now, 0, effects);
         }
     }
@@ -512,6 +531,13 @@ impl Sensors {
                 let next_attempt = attempts.saturating_add(1);
                 self.stop_heart(state.connected, effects);
                 if next_attempt < MAX_ATTEMPTS && state.connected && state.heart_rate.enabled {
+                    if !self.heart_descriptor_seen && !self.motion_descriptor_seen {
+                        effects.push(Effect::LinkSend(
+                            ControlCommand::switch(ControlId::SENSOR_FOCUS, true).encode(),
+                        ));
+                        let seq = self.next_seq();
+                        effects.push(Effect::LinkSend(encode_request_all_descriptors(seq)));
+                    }
                     self.start_heart_opening(now, next_attempt, effects);
                 } else {
                     self.heart = HeartStream::Waiting {
@@ -590,6 +616,7 @@ impl Sensors {
             return;
         }
         if matches!(self.motion, MotionStream::Idle) {
+            self.ensure_sensor_focus(effects);
             self.start_motion(state.model, now, 0, effects);
         }
     }
@@ -627,6 +654,13 @@ impl Sensors {
                 let next_attempt = attempts.saturating_add(1);
                 self.stop_motion(state.connected, effects);
                 if next_attempt < MAX_ATTEMPTS && state.connected && state.head_tracking.enabled {
+                    if !self.heart_descriptor_seen && !self.motion_descriptor_seen {
+                        effects.push(Effect::LinkSend(
+                            ControlCommand::switch(ControlId::SENSOR_FOCUS, true).encode(),
+                        ));
+                        let seq = self.next_seq();
+                        effects.push(Effect::LinkSend(encode_request_all_descriptors(seq)));
+                    }
                     self.start_motion(state.model, now, next_attempt, effects);
                 } else {
                     self.motion = MotionStream::Waiting {

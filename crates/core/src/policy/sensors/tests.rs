@@ -49,7 +49,7 @@ fn heart_sample_packet(service: u8, bpm: u8) -> SensorPacket {
         seq: 3,
         log_type: 3,
         descriptors: Vec::new(),
-        command: Some(SensorCommand { service, payload }),
+        commands: vec![SensorCommand { service, payload }],
     }
 }
 
@@ -64,7 +64,7 @@ fn motion_sample_packet(service: u8, qx: i16, qy: i16, qz: i16, seq: u16) -> Sen
         seq: 4,
         log_type: 3,
         descriptors: Vec::new(),
-        command: Some(SensorCommand { service, payload }),
+        commands: vec![SensorCommand { service, payload }],
     }
 }
 
@@ -74,7 +74,7 @@ fn heart_rate_opens_services_enables_hrm_and_streams_samples() {
     let mut state = pro3_worn(true, false);
     let mut now = Duration::from_secs(1);
 
-    // Link comes up -> RequestAllDescriptors + OPEN_SERVICES[0].
+    // Link comes up -> RequestAllDescriptors + SENSOR_FOCUS + OPEN_SERVICES[0].
     let effects = sensors.step(
         &state,
         &Fact::Link(Signal::Up {
@@ -83,9 +83,15 @@ fn heart_rate_opens_services_enables_hrm_and_streams_samples() {
         now,
     );
     let sent = sdu_of(&effects);
-    assert_eq!(sent.len(), 2);
+    assert_eq!(sent.len(), 3);
     assert_eq!(sent[0], encode_request_all_descriptors(0).as_slice());
-    assert_eq!(sent[1], OPEN_SERVICES[0].0);
+    assert_eq!(
+        sent[1],
+        ControlCommand::switch(ControlId::SENSOR_FOCUS, true)
+            .encode()
+            .as_slice()
+    );
+    assert_eq!(sent[2], OPEN_SERVICES[0].0);
 
     // Advance through the 4 OPEN_SERVICES pauses, then HRM_ON, then 120 ms to settings.
     for &(expected, _) in OPEN_SERVICES.iter().skip(1) {
@@ -195,7 +201,7 @@ fn descriptor_announcement_remaps_heart_rate_service() {
             service: 33,
             kind: SensorKind::HeartRate,
         }],
-        command: None,
+        commands: Vec::new(),
     };
     let restart = sensors.step(&state, &Fact::Link(Signal::Sensor(announce)), now);
     // Stop packets sent for 84, 20 and 19 + HRM_OFF, then HRM_ON skipping OPEN_SERVICES.
@@ -270,6 +276,9 @@ fn head_tracking_captures_reference_and_stops_when_disabled() {
         sdu_of(&start),
         [
             encode_request_all_descriptors(0).as_slice(),
+            ControlCommand::switch(ControlId::SENSOR_FOCUS, true)
+                .encode()
+                .as_slice(),
             encode_service_setting(
                 1,
                 SERVICE_DEVMOTION6,
@@ -342,7 +351,7 @@ fn both_sensors_on_reconnect_defer_motion_past_open_services_and_include_hr_v2()
     let mut state = pro3_worn(true, true);
     let mut now = Duration::from_secs(1);
 
-    // Link comes up with both sensors enabled -> REQ_ALL_DESC_0 + OPEN_SERVICES[0], motion deferred.
+    // Link comes up with both sensors enabled -> REQ_ALL_DESC_0 + SENSOR_FOCUS + OPEN_SERVICES[0], motion deferred.
     let up = sensors.step(
         &state,
         &Fact::Link(Signal::Up {
@@ -354,6 +363,9 @@ fn both_sensors_on_reconnect_defer_motion_past_open_services_and_include_hr_v2()
         sdu_of(&up),
         [
             encode_request_all_descriptors(0).as_slice(),
+            ControlCommand::switch(ControlId::SENSOR_FOCUS, true)
+                .encode()
+                .as_slice(),
             OPEN_SERVICES[0].0,
         ]
     );
@@ -427,4 +439,78 @@ fn both_sensors_on_reconnect_defer_motion_past_open_services_and_include_hr_v2()
     for (frame, _) in OPEN_SERVICES {
         assert!(!retry_sdus.contains(&frame));
     }
+}
+
+#[test]
+fn multi_command_packet_updates_heart_rate_and_head_tracking_together() {
+    let mut sensors = Sensors::default();
+    let mut state = pro3_worn(true, true);
+    let mut now = Duration::from_secs(1);
+
+    sensors.step(
+        &state,
+        &Fact::Link(Signal::Up {
+            device: "02:00:00:00:00:01".parse().unwrap(),
+        }),
+        now,
+    );
+    for _ in 0..=OPEN_SERVICES.len() {
+        now = sensors.deadline().unwrap();
+        sensors.step(&state, &Fact::Tick, now);
+    }
+
+    let hr_cmd = heart_sample_packet(SERVICE_HEARTRATE_V2, 100)
+        .commands
+        .into_iter()
+        .next()
+        .unwrap();
+    let ref_cmd = motion_sample_packet(SERVICE_DEVMOTION6, 1000, 0, 0, 1)
+        .commands
+        .into_iter()
+        .next()
+        .unwrap();
+    let moved_cmd = motion_sample_packet(SERVICE_DEVMOTION6, 1000, 8481, 0, 2)
+        .commands
+        .into_iter()
+        .next()
+        .unwrap();
+
+    sensors.step(
+        &state,
+        &Fact::Link(Signal::Sensor(SensorPacket {
+            seq: 10,
+            log_type: 1,
+            descriptors: Vec::new(),
+            commands: vec![hr_cmd, ref_cmd],
+        })),
+        now + Duration::from_millis(500),
+    );
+    let hr_cmd_2 = heart_sample_packet(SERVICE_HEARTRATE_V2, 98)
+        .commands
+        .into_iter()
+        .next()
+        .unwrap();
+    sensors.step(
+        &state,
+        &Fact::Link(Signal::Sensor(SensorPacket {
+            seq: 11,
+            log_type: 1,
+            descriptors: Vec::new(),
+            commands: vec![hr_cmd_2, moved_cmd],
+        })),
+        now + Duration::from_millis(600),
+    );
+
+    sensors.show(&mut state);
+    assert_eq!(state.heart_rate.state, SensorState::Active);
+    assert_eq!(state.heart_rate.bpm, Some(98));
+    assert_eq!(state.head_tracking.state, SensorState::Active);
+    assert_ne!(
+        (
+            state.head_tracking.pitch,
+            state.head_tracking.yaw,
+            state.head_tracking.roll
+        ),
+        (Some(0), Some(0), Some(0))
+    );
 }
