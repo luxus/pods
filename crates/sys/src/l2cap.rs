@@ -20,6 +20,14 @@ const NO_FIXED_CHANNEL: u8 = 0x00;
 const BDADDR_BREDR: u8 = 0x00;
 /// The byte the compiler adds after `l2_bdaddr_type` to keep the struct two byte aligned.
 const PADDING: u8 = 0x00;
+/// The Bluetooth socket option level (`SOL_BLUETOOTH` in include/net/bluetooth/bluetooth.h).
+const SOL_BLUETOOTH: libc::c_int = 274;
+/// Link security level option (`BT_SECURITY` in include/net/bluetooth/bluetooth.h).
+const BT_SECURITY: libc::c_int = 4;
+/// Encrypted BR/EDR link (`BT_SECURITY_MEDIUM`), required before AirPods Pro 3 stream sensors.
+const BT_SECURITY_MEDIUM: u8 = 2;
+/// `struct bt_security { __u8 level; __u8 key_size; }` length.
+const BT_SECURITY_LEN: libc::socklen_t = 2;
 /// The legacy L2CAP socket option level in include/net/bluetooth/bluetooth.h.
 const SOL_L2CAP: libc::c_int = 6;
 /// The BR/EDR channel options in include/net/bluetooth/l2cap.h.
@@ -175,11 +183,41 @@ fn connect_on(
     // A blocking L2CAP connect waits no longer than the send timeout (l2cap_sock_connect in net/bluetooth/l2cap_sock.c).
     set_socket_timeout(&fd, Timeout::Send, Some(timeout)).map_err(ChannelError::Timeout)?;
     if imtu.is_some() {
+        set_security_medium(&fd)?;
         l2cap_options(&fd, imtu)?;
     }
     // No test sees which PSM this dials; only a connect to a second PSM on hardware proves it.
     rustix::net::connect(&fd, &SockaddrL2::new(peer, psm)).map_err(ChannelError::Connect)?;
     Ok(Channel { fd })
+}
+
+fn set_security_medium(fd: &OwnedFd) -> Result<(), ChannelError> {
+    let security = [BT_SECURITY_MEDIUM, 0];
+    #[expect(
+        unsafe_code,
+        reason = "rustix 1.1.6 has no BT_SECURITY socket option binding"
+    )]
+    // SAFETY: the descriptor stays open and security is a valid 2-byte struct bt_security buffer.
+    let rc = unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            SOL_BLUETOOTH,
+            BT_SECURITY,
+            security.as_ptr().cast(),
+            BT_SECURITY_LEN,
+        )
+    };
+    if rc < 0 {
+        let errno = Errno::from_io_error(&std::io::Error::last_os_error()).unwrap_or(Errno::IO);
+        if errno != Errno::NOPROTOOPT && errno != Errno::OPNOTSUPP {
+            return Err(ChannelError::Option {
+                call: "setsockopt",
+                imtu: None,
+                errno,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn l2cap_options(fd: &OwnedFd, imtu: Option<u16>) -> Result<L2capOptions, ChannelError> {

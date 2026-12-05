@@ -43,6 +43,9 @@ use tokio::runtime::Builder;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, spawn_blocking};
 
+/// Incoming control L2CAP MTU matching iOS so AirPods announce full sensor descriptors.
+const CONTROL_IMTU: u16 = 2582;
+
 use hub::Hub;
 use state_file::StateFile;
 
@@ -136,7 +139,7 @@ async fn serve(paths: Paths) -> ExitCode {
     let (link, inputs) = link::queue();
     let hub = Hub::new(link.clone(), startup.loaded.clone().into_state());
     let (requests, watcher_requests) = mpsc::channel(link::REQUEST_QUEUE);
-    let connector = connector_on(CONTROL_PSM);
+    let connector = control_connector();
     let (notices, notice_queue) = notify::queue();
     let (stop_notifier, notifier_stops) = oneshot::channel();
     let (prefs, prefs_changes) = watch::channel(startup.loaded);
@@ -178,7 +181,7 @@ async fn serve(paths: Paths) -> ExitCode {
             mic: mic_requests,
             keepalive: keepalive_tx,
             mic_reader,
-            dictation: dictation::Outlet::new(connector_on(ATT_PSM)),
+            dictation: dictation::Outlet::new(att_connector()),
             sleep_bus,
             tap,
         },
@@ -261,9 +264,14 @@ async fn stop_bus(task: JoinHandle<()>) {
     drop(task.await);
 }
 
-/// Dials one of the pods' channels, by its PSM, inside the link's connect timeout.
-fn connector_on(psm: u16) -> link::Connector {
-    Arc::new(move |device| l2cap::connect(device, psm, link::CONNECT_TIMEOUT))
+fn control_connector() -> link::Connector {
+    Arc::new(|device| {
+        l2cap::connect_with_imtu(device, CONTROL_PSM, link::CONNECT_TIMEOUT, CONTROL_IMTU)
+    })
+}
+
+fn att_connector() -> link::Connector {
+    Arc::new(|device| l2cap::connect(device, ATT_PSM, link::CONNECT_TIMEOUT))
 }
 
 /// The socket's lock, or the code to exit with when a daemon already serves or starts there.

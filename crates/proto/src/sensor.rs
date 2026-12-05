@@ -868,4 +868,98 @@ mod tests {
         payload[9 + 1] = 0x80;
         assert_eq!(MotionSample::parse(&payload), None);
     }
+
+    fn decode_hex(text: &str) -> Vec<u8> {
+        text.as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn parses_real_airpods_pro_3_descriptors_hr_and_motion() {
+        let devmotion6_desc = decode_hex(
+            "d30000000d0000810800000956656e646f72494440000004ac05000000000000020000094252020040000004\
+             01000000000000000a0000094c6f636174696f6e494402004000000402000000000000001000000941636365\
+             73736f7279536572766963650a0000096465766d6f74696f6e3602000d0000094d61785265706f727453697a\
+             6501000040000004bf000000000000000a00000950726f745570646174650200400000040100000000000000\
+             0c00000953657269616c4e756d62657212000009303030303030303030303030303030303030020004000009\
+             4346472314000009423738382f4d5052522f4250354d314c2f2a2f2a0f00000950726f746563746564416363\
+             657373030100000b130000095072696d61727956656e646f7255736167657303400000040d000cff00000000\
+             0e0000095265706f7274506f6f6c53697a650200400000040200000000000000110000094832485472616e73\
+             666f726d6174696f6e0100000800000acc50d614c552af32100000095265706f727444657363726970746f72\
+             6000008a060cff0911a1010600ff0923a10085010615ff0904950175408102060cff090d76b0058102850209\
+             0e8102c0850105200a0e037520b10285020a1b03b1020615ff0a01008503b102850405200a1a03b10285ff06\
+             15ff0a2000750895e0b102c0",
+        );
+        let hr_desc = decode_hex(
+            "d3000000070000810d0000094d61785265706f727453697a650100004000000459020000000000000a000009\
+             4c6f636174696f6e494402004000000402000000000000001000000948656172745261746553657276696365\
+             090000094865617274526174650100000800000956656e646f72494440000004ac050000000000001b000009\
+             48494453657276696365416363657373456e7469746c656d656e74031e000009636f6d2e6170706c652e6869\
+             642e6865617274726174652d61636365737302001a000009484944446576696365416363657373456e746974\
+             6c656d656e7402001e000009636f6d2e6170706c652e6869642e6865617274726174652d61636365737302\
+             00100000095265706f727444657363726970746f727e00008a05200916a10185010a0e031427ffffff7f7520\
+             9501b1020ab80426ff007508950181020615ff0a200195017508810226ff7f0615ff0a2101950175108102\
+             75089501150125021a04012a050181000600ff0923a1001500240615ff0904950875088102060aff09129504\
+             750881028502060aff091396580275088102c0c00200",
+        );
+        assert_eq!(
+            parse_osserialize_descriptor(&devmotion6_desc),
+            Some(SensorKind::Motion)
+        );
+        assert_eq!(
+            parse_osserialize_descriptor(&hr_desc),
+            Some(SensorKind::HeartRate)
+        );
+
+        let hr_warmup = decode_hex("01a91400000178aa08dfaf04000001108281");
+        let hr_locked = decode_hex("0145b0040002f0653a9f8504000000100000");
+        assert_eq!(HeartRateSample::parse(&hr_warmup), None);
+        assert_eq!(
+            HeartRateSample::parse(&hr_locked),
+            Some(HeartRateSample {
+                bpm: 69,
+                confidence: 0xb0,
+            })
+        );
+
+        let m_zero = decode_hex(
+            "0160a6d850a3040000030042b1af2d1000000000000000000000000000000000621003260d090000000000000000000000003980a738d0070000",
+        );
+        let m_moved = decode_hex(
+            "0170d6cd5ca30400000300435bbf30100000000081f8c2962d00fafffbff0500508403260d09f9ff000004003ffc41007001580b8238f8070000",
+        );
+        let s_zero = MotionSample::parse(&m_zero).unwrap();
+        assert_eq!(s_zero.relative_orientation(None), None);
+        let s_moved = MotionSample::parse(&m_moved).unwrap();
+        let (reference, zero) = s_moved.relative_orientation(None).unwrap();
+        assert_eq!(
+            zero,
+            Orientation {
+                pitch: 0,
+                yaw: 0,
+                roll: 0,
+            }
+        );
+        let s_shifted = MotionSample {
+            quaternion: [
+                reference[0].saturating_add(4000),
+                reference[1],
+                reference[2],
+            ],
+            sequence: s_moved.sequence.saturating_add(1),
+        };
+        let (_, angles) = s_shifted.relative_orientation(Some(reference)).unwrap();
+        assert_ne!(
+            angles,
+            Orientation {
+                pitch: 0,
+                yaw: 0,
+                roll: 0,
+            }
+        );
+    }
 }
