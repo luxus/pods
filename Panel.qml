@@ -89,6 +89,8 @@ Panel {
     headset: pods.headsetBattery,
     hasNoiseControl: modes.length > 0,
     noiseMode: pods.noiseMode,
+    heartRateState: pods.heartRateState,
+    heartRateBpm: pods.heartRateBpm,
     actionStatus: pods.actionStatus
   })
   readonly property string fontFamily: Style.font.family
@@ -124,6 +126,8 @@ Panel {
   readonly property bool modesVisible: pods.hasAirPods && modes.length > 0
   readonly property bool caVisible: pods.hasAirPods && pods.supportsConversationalAwareness
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
+  readonly property bool heartRateVisible: pods.hasAirPods && pods.supportsHeartRate
+  readonly property bool headTrackingVisible: pods.hasAirPods && pods.supportsHeadTracking
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
   readonly property string lidLabel: Model.lidText(pods.lidState)
 
@@ -153,6 +157,8 @@ Panel {
     }
     if (caVisible) rows.push("ca")
     if (oneBudVisible) rows.push("onebud")
+    if (heartRateVisible) rows.push("heartrate")
+    if (headTrackingVisible) rows.push("headtracking")
     if (earVisible) {
       rows.push("ear")
       if (earExpanded) for (let j = 0; j < earChoices.length; j++) rows.push("ear:" + j)
@@ -187,6 +193,8 @@ Panel {
     if (name.indexOf("mode:") === 0) pods.setNoiseMode(parseInt(name.substring(5), 10))
     else if (name === "ca") pods.setConversationalAwareness(!pods.conversationalAwareness)
     else if (name === "onebud") pods.setOneBudANC(!pods.oneBudANC)
+    else if (name === "heartrate") pods.setHeartRate(!pods.heartRateEnabled)
+    else if (name === "headtracking") pods.setHeadTracking(!pods.headTrackingEnabled)
     else if (name === "ear") earExpanded = !earExpanded
     else if (name.indexOf("ear:") === 0) chooseEar(parseInt(name.substring(4), 10))
   }
@@ -365,6 +373,8 @@ Panel {
       else if (key === "a") pods.setNoiseMode(Model.NOISE_ADAPTIVE)
       else if (key === "c" && pods.supportsConversationalAwareness) pods.setConversationalAwareness(!pods.conversationalAwareness)
       else if (key === "b" && pods.supportsOneBudANC) pods.setOneBudANC(!pods.oneBudANC)
+      else if (key === "h" && pods.supportsHeartRate) pods.setHeartRate(!pods.heartRateEnabled)
+      else if (key === "k" && pods.supportsHeadTracking) pods.setHeadTracking(!pods.headTrackingEnabled)
       else if (key === "e" && root.earVisible) pods.cycleEarDetection()
     }
 
@@ -478,7 +488,7 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || root.earVisible)
+          visible: pods.hasBattery && (root.modesVisible || root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible || root.earVisible)
         }
 
         Column {
@@ -521,11 +531,11 @@ Panel {
         }
 
         SectionRule {
-          visible: (root.caVisible || root.oneBudVisible) && root.modesVisible
+          visible: (root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible) && root.modesVisible
         }
 
         Column {
-          visible: root.caVisible || root.oneBudVisible
+          visible: root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible
           width: parent.width
           spacing: Style.spacing.md
 
@@ -556,10 +566,38 @@ Panel {
             checked: pods.oneBudANC
             onToggled: pods.setOneBudANC(!pods.oneBudANC)
           }
+
+          ToggleRow {
+            colors: root.rowColors
+            hasCursor: root.rowHasCursor(rowName)
+            onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+            onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+            visible: root.heartRateVisible
+            width: parent.width
+            rowName: "heartrate"
+            label: Model.LABEL_HEART_RATE
+            caption: Model.heartRateCaption(pods.heartRateState, pods.heartRateBpm)
+            checked: pods.heartRateEnabled
+            onToggled: pods.setHeartRate(!pods.heartRateEnabled)
+          }
+
+          ToggleRow {
+            colors: root.rowColors
+            hasCursor: root.rowHasCursor(rowName)
+            onPointed: function (row, mouse) { root.pointAt(row, mouse) }
+            onCursorEntered: function (row) { root.scrollRowIntoView(row) }
+            visible: root.headTrackingVisible
+            width: parent.width
+            rowName: "headtracking"
+            label: Model.LABEL_HEAD_TRACKING
+            caption: Model.headTrackingCaption(pods.headTrackingState, pods.headTrackingPitch, pods.headTrackingYaw, pods.headTrackingRoll)
+            checked: pods.headTrackingEnabled
+            onToggled: pods.setHeadTracking(!pods.headTrackingEnabled)
+          }
         }
 
         SectionRule {
-          visible: root.earVisible && (root.modesVisible || root.caVisible || root.oneBudVisible)
+          visible: root.earVisible && (root.modesVisible || root.caVisible || root.oneBudVisible || root.heartRateVisible || root.headTrackingVisible)
         }
 
         Column {

@@ -34,6 +34,10 @@ var LABEL_CONVERSATION_AWARENESS = "Conversation Awareness"
 var CAPTION_CONVERSATION_AWARENESS = "Lower the volume when you start talking"
 var LABEL_ONE_BUD_ANC = "One-Bud ANC"
 var CAPTION_ONE_BUD_ANC = "Keep noise cancellation on with one pod in"
+var LABEL_HEART_RATE = "Heart rate"
+var CAPTION_HEART_RATE = "Measure your pulse while wearing AirPods"
+var LABEL_HEAD_TRACKING = "Head tracking"
+var CAPTION_HEAD_TRACKING = "Track head movement while wearing AirPods"
 var LABEL_LEFT = "Left"
 var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
@@ -112,10 +116,20 @@ function defaultStatus() {
     supportsAdaptive: false,
     supportsConversationalAwareness: false,
     supportsOneBudANC: false,
+    supportsHeartRate: false,
+    supportsHeadTracking: false,
     noiseMode: NOISE_UNKNOWN,
     adaptiveNoiseLevel: 0,
     oneBudANC: false,
     conversationalAwareness: false,
+    heartRateEnabled: false,
+    heartRateState: "off",
+    heartRateBpm: null,
+    headTrackingEnabled: false,
+    headTrackingState: "off",
+    headTrackingPitch: null,
+    headTrackingYaw: null,
+    headTrackingRoll: null,
     earDetectionBehavior: EAR_PAUSE_ONE_OUT,
     mic: "",
     micDictation: "",
@@ -226,10 +240,20 @@ function parseStatus(raw) {
   status.supportsAdaptive = boolOr(parsed.supports_adaptive, status.isProSeries)
   status.supportsConversationalAwareness = boolOr(parsed.supports_conversational_awareness, status.isProSeries)
   status.supportsOneBudANC = boolOr(parsed.supports_one_bud_anc, status.isProSeries)
+  status.supportsHeartRate = parsed.supports_heart_rate === true
+  status.supportsHeadTracking = parsed.supports_head_tracking === true
   status.noiseMode = intOr(parsed.noise_mode, NOISE_UNKNOWN)
   status.adaptiveNoiseLevel = intOr(parsed.adaptive_noise_level, 0)
   status.oneBudANC = parsed.one_bud_anc_mode === true
   status.conversationalAwareness = parsed.conversational_awareness === true
+  status.heartRateEnabled = parsed.heart_rate_enabled === true
+  status.heartRateState = typeof parsed.heart_rate_state === "string" ? parsed.heart_rate_state : "off"
+  status.heartRateBpm = typeof parsed.heart_rate_bpm === "number" ? Math.round(parsed.heart_rate_bpm) : null
+  status.headTrackingEnabled = parsed.head_tracking_enabled === true
+  status.headTrackingState = typeof parsed.head_tracking_state === "string" ? parsed.head_tracking_state : "off"
+  status.headTrackingPitch = typeof parsed.head_tracking_pitch === "number" ? Math.round(parsed.head_tracking_pitch) : null
+  status.headTrackingYaw = typeof parsed.head_tracking_yaw === "number" ? Math.round(parsed.head_tracking_yaw) : null
+  status.headTrackingRoll = typeof parsed.head_tracking_roll === "number" ? Math.round(parsed.head_tracking_roll) : null
   status.earDetectionBehavior = intOr(parsed.ear_detection_behavior, EAR_PAUSE_ONE_OUT)
   // Older daemons send neither key, which reads as an idle microphone.
   status.mic = typeof parsed.mic === "string" ? parsed.mic : ""
@@ -290,14 +314,31 @@ function earChange(behavior) {
   return changeOf("ear_detection", values[behavior], "ear:" + values[behavior])
 }
 
-// The two switches, each with the name pods-ctl's verbs give it; values is indexed off then on.
+// The switches, with the older daemon's verb where one exists; values is indexed off then on.
 function switchChange(key, on) {
-  var keys = ["conversational_awareness", "one_bud_anc"]
-  var verbNames = ["ca", "onebud"]
+  var keys = ["conversational_awareness", "one_bud_anc", "heart_rate", "head_tracking"]
+  var verbNames = ["ca", "onebud", "", ""]
   var values = ["false", "true"]
   var at = keys.indexOf(key)
   if (at < 0) return null
-  return changeOf(key, values[on ? 1 : 0], verbNames[at] + (on ? ":on" : ":off"))
+  var verb = verbNames[at] ? verbNames[at] + (on ? ":on" : ":off") : ""
+  return changeOf(key, values[on ? 1 : 0], verb)
+}
+
+function heartRateCaption(state, bpm) {
+  if (state === "active" && bpm !== null && bpm !== undefined) return String(bpm) + " bpm"
+  if (state === "waiting") return "Waiting for pulse"
+  if (state === "not_worn") return "Put an AirPod in your ear"
+  return CAPTION_HEART_RATE
+}
+
+function headTrackingCaption(state, pitch, yaw, roll) {
+  if (state === "active" && pitch !== null && yaw !== null && roll !== null) {
+    return "P " + String(pitch) + "° · Y " + String(yaw) + "° · R " + String(roll) + "°"
+  }
+  if (state === "waiting") return "Waiting for movement"
+  if (state === "not_worn") return "Put an AirPod in your ear"
+  return CAPTION_HEAD_TRACKING
 }
 
 function adaptiveChange(level) {
@@ -431,6 +472,9 @@ function barTooltip(info) {
   if (levels.length > 0 && levels[0] !== levelText(LEVEL_UNKNOWN)) parts.push(levels.join(" "))
   if (!info.connected) parts.push(NOT_CONNECTED_TEXT)
   else if (info.hasNoiseControl && info.noiseMode !== NOISE_UNKNOWN) parts.push(noiseModeName(info.noiseMode))
+  if (info.connected && info.heartRateState === "active" && info.heartRateBpm !== null && info.heartRateBpm !== undefined) {
+    parts.push(String(info.heartRateBpm) + " bpm")
+  }
   return parts.join(" · ")
 }
 

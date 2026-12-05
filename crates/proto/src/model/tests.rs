@@ -276,49 +276,61 @@ fn model_numbers_in_status_follow_the_public_order() {
 fn names_and_capabilities_are_pinned_for_every_model() {
     const T: bool = true;
     const F: bool = false;
-    let table: [(Model, &str, [bool; 7]); 15] = [
-        (Model::Unknown, "", [T, T, F, F, F, F, F]),
-        (Model::AirPods1, "AirPods", [T, F, F, F, F, F, F]),
+    let table: [(Model, &str, [bool; 9]); 15] = [
+        (Model::Unknown, "", [T, T, F, F, F, F, F, F, F]),
+        (Model::AirPods1, "AirPods", [T, F, F, F, F, F, F, F, F]),
         (
             Model::AirPods2,
             "AirPods (2nd generation)",
-            [T, F, F, F, F, F, F],
+            [T, F, F, F, F, F, F, F, F],
         ),
         (
             Model::AirPods3,
             "AirPods (3rd generation)",
-            [T, F, F, F, F, F, F],
+            [T, F, F, F, F, F, F, F, T],
         ),
-        (Model::AirPodsPro, "AirPods Pro", [T, T, F, F, T, T, F]),
+        (
+            Model::AirPodsPro,
+            "AirPods Pro",
+            [T, T, F, F, T, T, F, F, T],
+        ),
         (
             Model::AirPodsPro2Lightning,
             "AirPods Pro 2",
-            [T, T, T, T, T, T, F],
+            [T, T, T, T, T, T, F, F, T],
         ),
         (
             Model::AirPodsPro2USBC,
             "AirPods Pro 2 (USB-C)",
-            [T, T, T, T, T, T, F],
+            [T, T, T, T, T, T, F, F, T],
         ),
         (
             Model::AirPodsMaxLightning,
             "AirPods Max",
-            [T, T, F, F, F, F, T],
+            [T, T, F, F, F, F, T, F, T],
         ),
         (
             Model::AirPodsMaxUSBC,
             "AirPods Max (USB-C)",
-            [T, T, F, F, F, F, T],
+            [T, T, F, F, F, F, T, F, T],
         ),
-        (Model::AirPods4, "AirPods 4", [T, F, F, F, F, F, F]),
-        (Model::AirPods4ANC, "AirPods 4", [T, T, T, T, T, F, F]),
-        (Model::AirPodsPro3, "AirPods Pro 3", [T, T, T, T, T, T, F]),
-        (Model::AirPodsMax2, "AirPods Max 2", [T, T, T, T, F, F, T]),
-        (Model::AirPods5, "AirPods 5", [T, T, T, T, T, F, F]),
+        (Model::AirPods4, "AirPods 4", [T, F, F, F, F, F, F, F, T]),
+        (Model::AirPods4ANC, "AirPods 4", [T, T, T, T, T, F, F, F, T]),
+        (
+            Model::AirPodsPro3,
+            "AirPods Pro 3",
+            [T, T, T, T, T, T, F, T, T],
+        ),
+        (
+            Model::AirPodsMax2,
+            "AirPods Max 2",
+            [T, T, T, T, F, F, T, F, T],
+        ),
+        (Model::AirPods5, "AirPods 5", [T, T, T, T, T, F, F, F, T]),
         (
             Model::AirPods5WirelessCase,
             "AirPods 5",
-            [T, T, T, T, T, F, F],
+            [T, T, T, T, T, F, F, F, T],
         ),
     ];
     assert_eq!(Model::ALL.len(), table.len());
@@ -334,6 +346,8 @@ fn names_and_capabilities_are_pinned_for_every_model() {
             c.one_bud_anc,
             c.is_pro_series,
             c.is_headset,
+            c.heart_rate,
+            c.head_tracking,
         ];
         assert_eq!(actual, flags, "{model:?}");
     }

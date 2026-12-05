@@ -40,6 +40,8 @@ pub struct State {
     pub mic_models: MicModels,
     pub audio_server: AudioServer,
     pub advert_intake: AdvertIntake,
+    pub heart_rate: HeartRate,
+    pub head_tracking: HeadTracking,
 }
 
 impl Default for State {
@@ -67,6 +69,8 @@ impl Default for State {
             mic_models: MicModels::default(),
             audio_server: AudioServer::Idle,
             advert_intake: AdvertIntake::Paused,
+            heart_rate: HeartRate::default(),
+            head_tracking: HeadTracking::default(),
         }
     }
 }
@@ -85,6 +89,8 @@ impl State {
         self.primary = None;
         self.lid_state = LidState::default();
         self.advert_device = None;
+        self.heart_rate.clear_reading();
+        self.head_tracking.clear_reading();
     }
 
     /// Whether the model offers Off as a listening mode.
@@ -452,6 +458,61 @@ pub struct Counters {
     pub adaptive_level_changes: u64,
     pub one_bud_anc_changes: u64,
     pub reopen_calls: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SensorState {
+    #[default]
+    Off,
+    Waiting,
+    Active,
+    NotWorn,
+    Unsupported,
+}
+
+impl SensorState {
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Waiting => "waiting",
+            Self::Active => "active",
+            Self::NotWorn => "not_worn",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HeartRate {
+    pub enabled: bool,
+    pub state: SensorState,
+    pub bpm: Option<u8>,
+}
+
+impl HeartRate {
+    pub const fn clear_reading(&mut self) {
+        self.state = SensorState::Off;
+        self.bpm = None;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HeadTracking {
+    pub enabled: bool,
+    pub state: SensorState,
+    pub pitch: Option<i16>,
+    pub yaw: Option<i16>,
+    pub roll: Option<i16>,
+}
+
+impl HeadTracking {
+    pub const fn clear_reading(&mut self) {
+        self.state = SensorState::Off;
+        self.pitch = None;
+        self.yaw = None;
+        self.roll = None;
+    }
 }
 
 #[cfg(test)]

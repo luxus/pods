@@ -28,4 +28,5 @@ pub mod packet;
 pub mod packets;
 pub mod proximity;
 pub mod sdulog;
+pub mod sensor;
 pub mod uplink;

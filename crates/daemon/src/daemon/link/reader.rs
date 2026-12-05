@@ -10,8 +10,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::daemon::log;
 
-/// From aacp.rs in librepods-org/librepods pull request 655; a longer SDU is dropped.
-pub(super) const RECV_BUFFER_LEN: usize = 4096;
+/// Sensor descriptor announcements can exceed 4 KiB; a longer SDU is dropped.
+pub(super) const RECV_BUFFER_LEN: usize = 16384;
 
 /// An SDU, a hang up and a socket error each make the channel worth a read.
 const WORTH_A_READ: Interest = Interest::READABLE.add(Interest::ERROR);

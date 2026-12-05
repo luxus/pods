@@ -32,6 +32,7 @@ pub enum Parser {
     ProximityKeyEntry,
     Proximity,
     Awareness,
+    Sensor,
     /// `classify` reading an SDU cut inside its opcode.
     Packet,
 }
@@ -61,6 +62,7 @@ impl fmt::Display for Parser {
             Self::ProximityKeyEntry => "proximity key entry",
             Self::Proximity => "proximity advert",
             Self::Awareness => "conversation awareness report",
+            Self::Sensor => "sensor packet",
             Self::Packet => "control channel packet",
         })
     }
@@ -233,6 +235,7 @@ mod tests {
             (Parser::ProximityKeyEntry, "proximity key entry"),
             (Parser::Proximity, "proximity advert"),
             (Parser::Awareness, "conversation awareness report"),
+            (Parser::Sensor, "sensor packet"),
             (Parser::Packet, "control channel packet"),
         ] {
             assert_eq!(parser.to_string(), name);

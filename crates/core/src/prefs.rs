@@ -5,7 +5,7 @@ use std::fmt;
 use pods_proto::model::canonical_model_number;
 use serde_json::{Value, json};
 
-use crate::state::{EarDetectionBehavior, Microphone, State};
+use crate::state::{EarDetectionBehavior, HeadTracking, HeartRate, Microphone, State};
 
 pub const VERSION: u32 = 1;
 
@@ -24,6 +24,10 @@ const NOTIFICATIONS_KEY: &str = "notifications";
 const MICROPHONE_KEY: &str = "microphone";
 
 const MIC_MODELS_KEY: &str = "mic_models";
+
+const HEART_RATE_KEY: &str = "heart_rate";
+
+const HEAD_TRACKING_KEY: &str = "head_tracking";
 
 /// The legacy ear-detection preference, stored as `earDetection/setting`.
 const OLD_EAR_DETECTION: (&str, &str) = ("earDetection", "setting");
@@ -117,6 +121,8 @@ pub struct Prefs {
     pub notifications: bool,
     pub microphone: MicPref,
     pub mic_models: MicModels,
+    pub heart_rate: bool,
+    pub head_tracking: bool,
 }
 
 impl Default for Prefs {
@@ -133,6 +139,8 @@ impl Prefs {
             notifications: state.notifications,
             microphone: state.microphone.preference(),
             mic_models: state.mic_models.clone(),
+            heart_rate: state.heart_rate.enabled,
+            head_tracking: state.head_tracking.enabled,
         }
     }
 
@@ -144,6 +152,14 @@ impl Prefs {
             notifications: self.notifications,
             microphone: Microphone::new(self.microphone),
             mic_models: self.mic_models,
+            heart_rate: HeartRate {
+                enabled: self.heart_rate,
+                ..HeartRate::default()
+            },
+            head_tracking: HeadTracking {
+                enabled: self.head_tracking,
+                ..HeadTracking::default()
+            },
             ..State::default()
         }
     }
@@ -157,6 +173,8 @@ pub enum PrefsError {
     Notifications,
     Microphone,
     MicModels,
+    HeartRate,
+    HeadTracking,
 }
 
 impl fmt::Display for PrefsError {
@@ -168,6 +186,8 @@ impl fmt::Display for PrefsError {
             Self::Notifications => "no notifications switch",
             Self::Microphone => "no microphone word",
             Self::MicModels => "no mic_models list",
+            Self::HeartRate => "no heart_rate switch",
+            Self::HeadTracking => "no head_tracking switch",
         })
     }
 }
@@ -207,11 +227,21 @@ pub fn parse(text: &str) -> Result<Prefs, PrefsError> {
         Some(list) => MicModels::parse(list).ok_or(PrefsError::MicModels)?,
         None => MicModels::default(),
     };
+    let heart_rate = match object.get(HEART_RATE_KEY) {
+        Some(flag) => flag.as_bool().ok_or(PrefsError::HeartRate)?,
+        None => false,
+    };
+    let head_tracking = match object.get(HEAD_TRACKING_KEY) {
+        Some(flag) => flag.as_bool().ok_or(PrefsError::HeadTracking)?,
+        None => false,
+    };
     Ok(Prefs {
         ear_detection,
         notifications,
         microphone,
         mic_models,
+        heart_rate,
+        head_tracking,
     })
 }
 
@@ -224,6 +254,8 @@ pub fn render(prefs: &Prefs) -> String {
         NOTIFICATIONS_KEY: prefs.notifications,
         MICROPHONE_KEY: prefs.microphone.word(),
         MIC_MODELS_KEY: prefs.mic_models.0,
+        HEART_RATE_KEY: prefs.heart_rate,
+        HEAD_TRACKING_KEY: prefs.head_tracking,
     });
     format!("{document}\n")
 }

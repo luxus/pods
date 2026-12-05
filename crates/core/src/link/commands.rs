@@ -267,6 +267,8 @@ fn handling(state: &State, noise_known: bool, command: Command) -> Handling {
         Command::SetEarDetection(_)
         | Command::SetNotifications(_)
         | Command::SetMicrophone(_)
+        | Command::SetHeartRate(_)
+        | Command::SetHeadTracking(_)
         | Command::Reopen
         | Command::Connect
         | Command::Disconnect

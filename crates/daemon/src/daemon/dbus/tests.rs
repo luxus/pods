@@ -92,6 +92,14 @@ const INTROSPECTED: &str = r#"
     <arg name="preference" type="s" direction="in"/>
     <arg type="s" direction="out"/>
   </method>
+  <method name="SetHeartRate">
+    <arg name="enabled" type="b" direction="in"/>
+    <arg type="s" direction="out"/>
+  </method>
+  <method name="SetHeadTracking">
+    <arg name="enabled" type="b" direction="in"/>
+    <arg type="s" direction="out"/>
+  </method>
   <method name="Connect">
     <arg type="s" direction="out"/>
   </method>
@@ -113,6 +121,12 @@ const INTROSPECTED: &str = r#"
   <property name="ConversationalAwareness" type="b" access="read"/>
   <property name="DeviceName" type="s" access="read"/>
   <property name="EarDetection" type="s" access="read"/>
+  <property name="HeadTrackingEnabled" type="b" access="read"/>
+  <property name="HeadTrackingOrientation" type="(bnnn)" access="read"/>
+  <property name="HeadTrackingState" type="s" access="read"/>
+  <property name="HeartRateBpm" type="y" access="read"/>
+  <property name="HeartRateEnabled" type="b" access="read"/>
+  <property name="HeartRateState" type="s" access="read"/>
   <property name="InEar" type="a{sb}" access="read"/>
   <property name="Mic" type="s" access="read"/>
   <property name="MicConcealed" type="u" access="read"/>
@@ -323,6 +337,7 @@ fn properties_reflect_the_state() {
         let expected_capabilities = [
             "adaptive",
             "conversational_awareness",
+            "head_tracking",
             "noise_control",
             "noise_off",
             "one_bud_anc",

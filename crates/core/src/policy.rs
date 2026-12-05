@@ -9,6 +9,7 @@ mod ear;
 pub mod mic;
 pub mod notices;
 pub mod route;
+mod sensors;
 mod sleep;
 
 use std::time::Duration;
@@ -32,6 +33,7 @@ use mic::Mic;
 pub use mic::{MicFact, MicRequest, OpenId, UplinkRequest};
 use notices::Notice;
 use route::{Edge, ROUTE_WAIT_MS, Route};
+use sensors::Sensors;
 pub use sleep::SleepEdge;
 use sleep::Suspend;
 
@@ -74,6 +76,8 @@ pub enum Effect {
     /// Open the reader against a new dictation span when its source never paused.
     ResyncMic,
     Dictation(DictationRequest),
+    /// Sent directly on the open control channel.
+    LinkSend(Vec<u8>),
     /// A line for the daemon's log.
     Log(String),
     /// Both microphone paths are done, so the daemon may stop.
@@ -92,6 +96,7 @@ pub struct Policy {
     dictation: Dictation,
     edge: Edge,
     card: Card,
+    sensors: Sensors,
 }
 
 impl Policy {
@@ -183,6 +188,7 @@ impl Policy {
                 | Signal::Lost { .. }
                 | Signal::Keys(_)
                 | Signal::Awareness(_)
+                | Signal::Sensor(_)
                 | Signal::Uplink(UplinkState::Stopped),
             )
             | Fact::Advert(_)
@@ -205,6 +211,7 @@ impl Policy {
         self.card.step(&fact, state.audio_server, now);
         let mic = self.step_mic(state, &fact, now);
         let ducking = self.ducking.step_at(state, &fact, now);
+        let sensors = self.sensors.step(state, &fact, now);
         let monitor = if let Fact::Link(signal) = &fact {
             self.adverts.follow(signal)
         } else {
@@ -256,6 +263,7 @@ impl Policy {
         effects.extend(monitor);
         effects.extend(ducking);
         effects.extend(mic);
+        effects.extend(sensors);
         // After the fact, so a window that closes with the link up is forgotten in the same step.
         if state.connected {
             self.suspend.relinked();
@@ -343,6 +351,7 @@ impl Policy {
             .chain(self.edge.deadline())
             .chain(self.ducking.deadline())
             .chain(self.card.deadline())
+            .chain(self.sensors.deadline())
             .min()
     }
 
@@ -385,6 +394,11 @@ impl Policy {
     pub fn show_mic(&self, state: &mut State) {
         self.mic.show(state);
         state.mic_dictation = self.dictation.code(state);
+    }
+
+    /// What the sensor status keys show, which the driver writes into the state before each publish.
+    pub fn show_sensors(&self, state: &mut State) {
+        self.sensors.show(state);
     }
 }
 

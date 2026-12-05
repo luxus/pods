@@ -44,6 +44,10 @@ Casing rules the table does not repeat:
 | `switch.ca.caption` | Lower the volume when you start talking | yes | yes | yes | no |
 | `switch.onebud` | One-Bud ANC | yes | yes | yes | yes |
 | `switch.onebud.caption` | Keep noise cancellation on with one pod in | yes | yes | yes | no |
+| `switch.heartrate` | Heart rate | yes | yes | yes | yes |
+| `switch.heartrate.caption` | Measure your pulse while wearing AirPods | yes | yes | yes | no |
+| `switch.headtracking` | Head tracking | yes | yes | yes | yes |
+| `switch.headtracking.caption` | Track head movement while wearing AirPods | yes | yes | yes | no |
 | `ear.title` | Ear detection | yes | yes | yes | yes |
 | `ear.buds.one` | Pause when one is out | yes | yes | yes | yes |
 | `ear.buds.both` | Pause when both are out | yes | yes | yes | yes |

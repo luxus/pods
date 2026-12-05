@@ -9,8 +9,8 @@ use std::task::Poll;
 
 use pods_core::command::{Command, CommandError, NoiseTarget, Outcome};
 use pods_core::settings::{
-    self, ADAPTIVE_LEVEL, CONVERSATIONAL_AWARENESS, EAR_DETECTION, MICROPHONE, NOISE,
-    NOTIFICATIONS, ONE_BUD_ANC,
+    self, ADAPTIVE_LEVEL, CONVERSATIONAL_AWARENESS, EAR_DETECTION, HEAD_TRACKING, HEART_RATE,
+    MICROPHONE, NOISE, NOTIFICATIONS, ONE_BUD_ANC,
 };
 use pods_core::state::{MicCounts, State};
 use pods_core::status::{battery_reading, in_ear, to_status_object};
@@ -211,6 +211,10 @@ async fn first_of<F: Future>(
 
 /// All but the constant `ApiVersion`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool mirrors one independent D-Bus property on com.superwhisper.Pods1"
+)]
 struct Properties {
     connected: bool,
     device_name: String,
@@ -232,6 +236,12 @@ struct Properties {
     mic_start_failures: u32,
     mic_source: String,
     mic_counts: MicCounts,
+    heart_rate_enabled: bool,
+    heart_rate_state: &'static str,
+    heart_rate_bpm: u8,
+    head_tracking_enabled: bool,
+    head_tracking_state: &'static str,
+    head_tracking_orientation: (bool, i16, i16, i16),
 }
 
 impl Properties {
@@ -276,10 +286,23 @@ impl Properties {
             mic_start_failures: state.microphone.start_failures(),
             mic_source: state.mic_source(),
             mic_counts: state.microphone.counts(),
+            heart_rate_enabled: state.heart_rate.enabled,
+            heart_rate_state: state.heart_rate.state.word(),
+            heart_rate_bpm: state.heart_rate.bpm.unwrap_or(0),
+            head_tracking_enabled: state.head_tracking.enabled,
+            head_tracking_state: state.head_tracking.state.word(),
+            head_tracking_orientation: match (
+                state.head_tracking.pitch,
+                state.head_tracking.yaw,
+                state.head_tracking.roll,
+            ) {
+                (Some(pitch), Some(yaw), Some(roll)) => (true, pitch, yaw, roll),
+                _ => (false, 0, 0, 0),
+            },
         }
     }
 
-    fn values(&self) -> [(&'static str, Variant<'_>); 24] {
+    fn values(&self) -> [(&'static str, Variant<'_>); 30] {
         [
             ("Connected", Variant::from(self.connected)),
             ("DeviceName", Variant::from(self.device_name.as_str())),
@@ -311,6 +334,18 @@ impl Properties {
             ),
             ("MicLimited", Variant::from(self.mic_counts.limited)),
             ("MicNonfinite", Variant::from(self.mic_counts.nonfinite)),
+            ("HeartRateEnabled", Variant::from(self.heart_rate_enabled)),
+            ("HeartRateState", Variant::from(self.heart_rate_state)),
+            ("HeartRateBpm", Variant::from(self.heart_rate_bpm)),
+            (
+                "HeadTrackingEnabled",
+                Variant::from(self.head_tracking_enabled),
+            ),
+            ("HeadTrackingState", Variant::from(self.head_tracking_state)),
+            (
+                "HeadTrackingOrientation",
+                Variant::from(self.head_tracking_orientation),
+            ),
         ]
     }
 
@@ -480,6 +515,36 @@ impl Pods {
         self.now().mic_counts.nonfinite
     }
 
+    #[zbus(property)]
+    fn heart_rate_enabled(&self) -> bool {
+        self.now().heart_rate_enabled
+    }
+
+    #[zbus(property)]
+    fn heart_rate_state(&self) -> &'static str {
+        self.now().heart_rate_state
+    }
+
+    #[zbus(property)]
+    fn heart_rate_bpm(&self) -> u8 {
+        self.now().heart_rate_bpm
+    }
+
+    #[zbus(property)]
+    fn head_tracking_enabled(&self) -> bool {
+        self.now().head_tracking_enabled
+    }
+
+    #[zbus(property)]
+    fn head_tracking_state(&self) -> &'static str {
+        self.now().head_tracking_state
+    }
+
+    #[zbus(property)]
+    fn head_tracking_orientation(&self) -> (bool, i16, i16, i16) {
+        self.now().head_tracking_orientation
+    }
+
     async fn set_noise_mode(&self, mode: &str) -> Result<&'static str, CallError> {
         self.set(NOISE, mode).await
     }
@@ -507,6 +572,14 @@ impl Pods {
 
     async fn set_microphone(&self, preference: &str) -> Result<&'static str, CallError> {
         self.set(MICROPHONE, preference).await
+    }
+
+    async fn set_heart_rate(&self, enabled: bool) -> Result<&'static str, CallError> {
+        self.set(HEART_RATE, &enabled.to_string()).await
+    }
+
+    async fn set_head_tracking(&self, enabled: bool) -> Result<&'static str, CallError> {
+        self.set(HEAD_TRACKING, &enabled.to_string()).await
     }
 
     async fn connect(&self) -> Result<&'static str, CallError> {

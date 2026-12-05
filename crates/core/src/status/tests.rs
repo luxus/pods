@@ -10,8 +10,8 @@ use super::*;
 use crate::command::tests::level;
 use crate::prefs::{MicModels, MicPref};
 use crate::state::{
-    AdvertIntake, AudioServer, Counters, EarDetectionBehavior, LidState, MicCode, MicCounts,
-    MicDictation, MicSpan, Microphone,
+    AdvertIntake, AudioServer, Counters, EarDetectionBehavior, HeadTracking, HeartRate, LidState,
+    MicCode, MicCounts, MicDictation, MicSpan, Microphone, SensorState,
 };
 
 fn status(state: &State) -> Value {
@@ -80,6 +80,18 @@ fn populated_state() -> State {
         mic_models: MicModels::default(),
         audio_server: AudioServer::Up,
         advert_intake: AdvertIntake::Listening,
+        heart_rate: HeartRate {
+            enabled: true,
+            state: SensorState::Active,
+            bpm: Some(72),
+        },
+        head_tracking: HeadTracking {
+            enabled: true,
+            state: SensorState::Active,
+            pitch: Some(-4),
+            yaw: Some(12),
+            roll: Some(2),
+        },
     }
 }
 
@@ -141,6 +153,16 @@ fn populated_state_lands_every_field_on_its_key() {
     expected["mic_span_restarts"] = json!(21);
     expected["mic_span_gone_frames"] = json!(22);
     expected["mic_span_peak_dbfs"] = json!(-6.0);
+    expected["supports_heart_rate"] = json!(false);
+    expected["supports_head_tracking"] = json!(true);
+    expected["heart_rate_enabled"] = json!(true);
+    expected["heart_rate_state"] = json!("active");
+    expected["heart_rate_bpm"] = json!(72);
+    expected["head_tracking_enabled"] = json!(true);
+    expected["head_tracking_state"] = json!("active");
+    expected["head_tracking_pitch"] = json!(-4);
+    expected["head_tracking_yaw"] = json!(12);
+    expected["head_tracking_roll"] = json!(2);
     assert_eq!(status(&populated_state()), expected);
 }
 

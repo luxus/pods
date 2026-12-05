@@ -497,6 +497,7 @@ impl Driver {
         }
         let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
+        self.policy.show_sensors(&mut next);
         self.fold(&last, &mut next, event == Event::Tick);
         self.publish(next);
         for action in actions {
@@ -534,6 +535,7 @@ impl Driver {
         }
         let audio_ask = self.audio_ask(&mut next);
         self.policy.show_mic(&mut next);
+        self.policy.show_sensors(&mut next);
         self.fold(&last, &mut next, false);
         self.publish(next);
         if let Some((device, call)) = worn_call {
@@ -606,6 +608,7 @@ impl Driver {
                 self.outlets.tap.end_dictation();
             }
             Effect::Dictation(request) => self.outlets.dictation.offer(request),
+            Effect::LinkSend(sdu) => self.send(&sdu),
             Effect::Log(line) => log(&line),
             Effect::Exited => {
                 if let Some(exit) = &mut self.exit {

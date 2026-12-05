@@ -14,6 +14,7 @@ use pods_proto::battery::Charge;
 use pods_proto::ear::EarReport;
 use pods_proto::handshake::Handshake;
 use pods_proto::packets::{HANDSHAKE, REQUEST_NOTIFICATIONS};
+use pods_proto::sensor::SensorPacket;
 use pods_proto::uplink::UplinkState;
 
 pub use commands::REPORT_HOLD_MS;
@@ -130,6 +131,8 @@ pub enum Signal {
     Uplink(UplinkState),
     /// The pods reported a Conversation Awareness level.
     Awareness(Awareness),
+    /// The pods sent an `RTBuddy` sensor frame (`0x0017`).
+    Sensor(SensorPacket),
 }
 
 /// Where the session is, with the data each state needs.

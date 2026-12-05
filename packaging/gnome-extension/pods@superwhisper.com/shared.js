@@ -28,6 +28,10 @@ export const SWITCHES = [
         'conversational_awareness', 'supports_conversational_awareness', 'SetConversationalAwareness'],
     ['One-Bud ANC', 'Keep noise cancellation on with one pod in',
         'one_bud_anc_mode', 'supports_one_bud_anc', 'SetOneBudAnc'],
+    ['Heart rate', 'Measure your pulse while wearing AirPods',
+        'heart_rate_enabled', 'supports_heart_rate', 'SetHeartRate'],
+    ['Head tracking', 'Track head movement while wearing AirPods',
+        'head_tracking_enabled', 'supports_head_tracking', 'SetHeadTracking'],
 ];
 // Each choice lists the ear_detection_behavior values it stands for.
 export const EAR_MODES = [
@@ -236,4 +240,41 @@ export class AdaptiveSlider {
         this.cancel();
         this._dragging = false;
     }
+}
+
+export function switchCaption(key, state, defaultCaption) {
+    if (key === 'heart_rate_enabled') {
+        if (state.heart_rate_state === 'active' && state.heart_rate_bpm !== null && state.heart_rate_bpm !== undefined)
+            return `${state.heart_rate_bpm} bpm`;
+        if (state.heart_rate_state === 'waiting')
+            return 'Waiting for pulse';
+        if (state.heart_rate_state === 'not_worn')
+            return 'Put an AirPod in your ear';
+    }
+    if (key === 'head_tracking_enabled') {
+        if (state.head_tracking_state === 'active'
+            && state.head_tracking_pitch !== null && state.head_tracking_pitch !== undefined
+            && state.head_tracking_yaw !== null && state.head_tracking_yaw !== undefined
+            && state.head_tracking_roll !== null && state.head_tracking_roll !== undefined) {
+            return `P ${state.head_tracking_pitch}° · Y ${state.head_tracking_yaw}° · R ${state.head_tracking_roll}°`;
+        }
+        if (state.head_tracking_state === 'waiting')
+            return 'Waiting for movement';
+        if (state.head_tracking_state === 'not_worn')
+            return 'Put an AirPod in your ear';
+    }
+    return defaultCaption;
+}
+
+export function quickSwitchTitle(key, title, state) {
+    if (key === 'heart_rate_enabled' && state.heart_rate_state === 'active'
+        && state.heart_rate_bpm !== null && state.heart_rate_bpm !== undefined)
+        return `${title} · ${state.heart_rate_bpm} bpm`;
+    if (key === 'head_tracking_enabled' && state.head_tracking_state === 'active'
+        && state.head_tracking_pitch !== null && state.head_tracking_pitch !== undefined
+        && state.head_tracking_yaw !== null && state.head_tracking_yaw !== undefined
+        && state.head_tracking_roll !== null && state.head_tracking_roll !== undefined) {
+        return `${title} · P ${state.head_tracking_pitch}° Y ${state.head_tracking_yaw}° R ${state.head_tracking_roll}°`;
+    }
+    return title;
 }

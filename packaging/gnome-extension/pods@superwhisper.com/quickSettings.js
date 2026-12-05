@@ -7,7 +7,7 @@ import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js'
 import {
     ADAPTIVE_MODE, ADAPTIVE_TITLE, AdaptiveSlider, BATTERIES, DAEMON_DOWN_GUIDANCE, DAEMON_DOWN_TEXT,
     DEFAULT_NAME, EAR_TITLE, MODES, NOT_CHANGED_TEXT, OFF_MODE, SWITCHES, deviceName, earChoices, earValue,
-    hasBattery, isLow, modeName, podMeta, quickSubtitle, setClass, toggleTarget, variantFor,
+    hasBattery, isLow, modeName, podMeta, quickSubtitle, quickSwitchTitle, setClass, toggleTarget, variantFor,
 } from './shared.js';
 
 // Compact meter widths that fill the Quick Settings submenu rail up to the percentage and meta columns.
@@ -136,7 +136,7 @@ export class PodsQuickToggle {
             item.setOrnament(PopupMenu.Ornament.HIDDEN);
             this._connect(item, 'toggled', (_item, state) => this._set(method, '(b)', state));
             this.toggle.menu.addMenuItem(item);
-            return {item, key, capability};
+            return {item, title, key, capability};
         });
         this._earSep = this._separator();
         this._buildEar();
@@ -302,11 +302,13 @@ export class PodsQuickToggle {
         else
             this._adaptive.cancel();
         let anySwitch = false;
-        for (const {item, key, capability} of this._switches) {
+        for (const {item, title, key, capability} of this._switches) {
             item.visible = !!(state.connected && state[capability]);
             anySwitch ||= item.visible;
-            if (item.visible)
+            if (item.visible) {
                 item.setToggleState(!!state[key]);
+                item.label.text = quickSwitchTitle(key, title, state);
+            }
         }
         this._renderEar(state);
         const showEar = this._earItem.visible;

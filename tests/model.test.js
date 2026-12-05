@@ -4,7 +4,7 @@
 Deno.test("Omarchy plugin model and contrast", () => {
   const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
   const Model = new Function(
-    source + "; return { parseStatus, podFrom, defaultPod, noiseChange, earChange, switchChange, adaptiveChange, commandFor, refusalText, commandFailureText, advertHint, levelFraction, levelText, podMeta, elideError, availableModes, markVariant, earChoices, earChoiceIndex, earDetectionName, nextEarBehavior, isLow, lowestLevel, anyLow, micCue, barTooltip, noiseModeName, queueChange, holdChange, settleHolds, releaseHold, NOISE_OFF, NOISE_ANC, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, LEVEL_UNKNOWN, NOISE_UNKNOWN, EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT, EAR_DISABLED, LID_UNKNOWN, MAX_ERROR_CHARS, MAX_STATUS_BYTES }"
+    source + "; return { parseStatus, podFrom, defaultPod, noiseChange, earChange, switchChange, adaptiveChange, commandFor, refusalText, commandFailureText, advertHint, levelFraction, levelText, podMeta, elideError, availableModes, markVariant, earChoices, earChoiceIndex, earDetectionName, nextEarBehavior, isLow, lowestLevel, anyLow, micCue, barTooltip, noiseModeName, heartRateCaption, headTrackingCaption, queueChange, holdChange, settleHolds, releaseHold, CAPTION_HEART_RATE, CAPTION_HEAD_TRACKING, NOISE_OFF, NOISE_ANC, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, LEVEL_UNKNOWN, NOISE_UNKNOWN, EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT, EAR_DISABLED, LID_UNKNOWN, MAX_ERROR_CHARS, MAX_STATUS_BYTES }"
   )()
   const contrastSource = Deno.readTextFileSync(new URL("../Contrast.js", import.meta.url))
   const Contrast = new Function(contrastSource + "; return { inkAlpha, grayInk, compositeInk, contrastRatio, contrastGrounds, worstContrast, liftInk, huedInk, panelInks, barContrastGrounds, barInks, mixInk, QML_ROUNDING_MARGIN, SEPARATOR_ALPHA }")()
@@ -521,6 +521,47 @@ Deno.test("Omarchy plugin model and contrast", () => {
   // A right click on the mark is refused while the panel is shut, so the tooltip leads with the refusal while it lasts.
   check("tooltip leads with a refusal while it lasts", tip({ actionStatus: "The AirPods are not in an ear." }), "The AirPods are not in an ear.")
   check("tooltip without a refusal", tip({ actionStatus: "" }), "AirPods Pro 2 · L 65% R 82% · Adaptive")
+  check("tooltip with active heart rate", tip({ heartRateState: "active", heartRateBpm: 72 }),
+    "AirPods Pro 2 · L 65% R 82% · Adaptive · 72 bpm")
+  check("tooltip disconnected omits stale heart rate", tip({ connected: false, heartRateState: "active", heartRateBpm: 72 }),
+    "AirPods Pro 2 · L 65% R 82% · Not connected")
+
+  const hrParsed = Model.parseStatus(JSON.stringify({
+    schema_version: 1,
+    connected: true,
+    supports_heart_rate: true,
+    supports_head_tracking: true,
+    heart_rate_enabled: true,
+    heart_rate_state: "active",
+    heart_rate_bpm: 74,
+    head_tracking_enabled: true,
+    head_tracking_state: "active",
+    head_tracking_pitch: -4,
+    head_tracking_yaw: 12,
+    head_tracking_roll: 2,
+  }))
+  check("sensor status parsing", [
+    hrParsed.supportsHeartRate,
+    hrParsed.heartRateEnabled,
+    hrParsed.heartRateState,
+    hrParsed.heartRateBpm,
+    hrParsed.supportsHeadTracking,
+    hrParsed.headTrackingEnabled,
+    hrParsed.headTrackingState,
+    hrParsed.headTrackingPitch,
+    hrParsed.headTrackingYaw,
+    hrParsed.headTrackingRoll,
+  ], [true, true, "active", 74, true, true, "active", -4, 12, 2])
+  check("heartRateCaption active", Model.heartRateCaption("active", 74), "74 bpm")
+  check("heartRateCaption waiting", Model.heartRateCaption("waiting", null), "Waiting for pulse")
+  check("heartRateCaption not_worn", Model.heartRateCaption("not_worn", null), "Put an AirPod in your ear")
+  check("heartRateCaption off", Model.heartRateCaption("off", null), Model.CAPTION_HEART_RATE)
+  check("headTrackingCaption active", Model.headTrackingCaption("active", -4, 12, 2), "P -4° · Y 12° · R 2°")
+  check("headTrackingCaption waiting", Model.headTrackingCaption("waiting", null, null, null), "Waiting for movement")
+  check("headTrackingCaption not_worn", Model.headTrackingCaption("not_worn", null, null, null), "Put an AirPod in your ear")
+  check("headTrackingCaption off", Model.headTrackingCaption("off", null, null, null), Model.CAPTION_HEAD_TRACKING)
+  check("switchChange heart_rate", Model.switchChange("heart_rate", true), { key: "heart_rate", value: "true", verb: "" })
+  check("switchChange head_tracking", Model.switchChange("head_tracking", false), { key: "head_tracking", value: "false", verb: "" })
 
   // n, then c and b while n is still running: no change waits on another control's change.
   const caOn = { field: "conversationalAwareness", change: Model.switchChange("conversational_awareness", true), value: true }

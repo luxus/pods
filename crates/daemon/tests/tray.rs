@@ -479,6 +479,7 @@ mod tests {
                     "",
                     "_Conversation Awareness",
                     "One-_Bud ANC",
+                    "Head trac_king",
                     "_Ear detection (Pause when one is out)"
                 ]
             );

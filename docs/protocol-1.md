@@ -87,21 +87,24 @@ level included.
 | `adaptive_level` | a whole number from 0 to 100, written in decimal, with an optional leading `+` or `-` and optional trailing ASCII spaces, tabs or line breaks |
 | `notifications` | `true` (desktop notices on) or `false` (no desktop notice is sent) |
 | `microphone` | `auto`, `always` or `off`: whether the daemon may use the AirPods' microphone. With `auto` or `always`, the daemon tries to arm dictation while the link is up. `always` starts the AirPods' microphone uplink while the link is up, the model number is known and a bud is worn. Under the same conditions, `auto` starts it for a recorder routed to the uplink or when a client requests fast capture when DoAP is neither arming nor armed and no recording is routed to DoAP. It also probes models whose support is still unknown after trying to arm dictation. `off` removes the microphone source and closes the dictation channel at once. It stops the uplink once no bud is worn or the AirPods' sink is suspended or gone. Stopping the daemon does the same and waits at most 2 seconds for the uplink stop and restore, leaving the uplink running when a worn bud's sink is not known to be suspended or gone by then. Any other end of the want while the link holds lets the uplink linger first, as the `mic` reply says. While a headset profile is active, the source is withdrawn, uplink START and STOP wait, and uplink restores are dropped. |
+| `heart_rate` | `true` or `false`: whether the daemon streams heart rate from supported models (AirPods Pro 3) while worn. |
+| `head_tracking` | `true` or `false`: whether the daemon streams relative head orientation (`pitch`, `yaw`, `roll` in integer degrees) from supported models while worn. |
 
-`ear_detection`, `notifications` and `microphone` are kept across restarts in
+`ear_detection`, `notifications`, `microphone`, `heart_rate` and `head_tracking` are kept across restarts in
 `settings.json` beside the state file, readable only by its owner. When that
 file is absent, the daemon takes the first two choices once from the older
 `${XDG_CONFIG_HOME:-$HOME/.config}/AirPodsTrayApp/AirPodsTrayApp.conf` and
 writes `settings.json`; it never changes the older file. A `settings.json`
-without `microphone` reads `auto`. `settings.json` also keeps `mic_models`, the
+without `microphone` reads `auto`, and without `heart_rate` or `head_tracking`
+reads `false`. `settings.json` also keeps `mic_models`, the
 model numbers whose uplink answered or whose dictation service armed. It keeps
 the oldest first, with at most 16 model numbers, each 1 to 8 characters of
 `A` to `Z` and `0` to `9`. A seventeenth drops the oldest, and a
 file without the key reads an empty list. A `settings.json` the daemon cannot read or
 parse, or finds larger than 65536 bytes, gives the defaults, `one`, `true` and
 `auto`, and one line in the log; the next change replaces it unless it is a
-directory or a symbolic link, which stay in place. `notifications` and
-`microphone` have no verb in the older dialect.
+directory or a symbolic link, which stay in place. `notifications`,
+`microphone`, `heart_rate` and `head_tracking` have no verb in the older dialect.
 
 The last case battery percent the AirPods sent is kept in `case.json` beside
 the state file. Only its owner can read it. It holds the percent, the charging

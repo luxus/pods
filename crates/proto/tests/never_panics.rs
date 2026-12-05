@@ -9,6 +9,7 @@ use pods_proto::doap::{Handles, STREAM_ID};
 use pods_proto::ear::EarReport;
 use pods_proto::error::{ParseError, Parser};
 use pods_proto::sdulog::{Direction, format_line, parse_line};
+use pods_proto::sensor::{self, HeartRateSample, MotionSample};
 use pods_proto::uplink::{
     AUDIO_HEADER_LEN, AccessUnit, OPAQUE_LEN, UNIT_PREFIX_LEN, UplinkPacket, encode_audio,
 };
@@ -329,6 +330,14 @@ proptest! {
     #[test]
     fn ear_parse_never_panics(b in proptest::collection::vec(any::<u8>(), 0..512)) {
         let _outcome = EarReport::parse(&b);
+    }
+
+    #[test]
+    fn sensor_parse_never_panics(b in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let _packet = sensor::parse(&b);
+        let _desc = sensor::parse_osserialize_descriptor(&b);
+        let _hr = HeartRateSample::parse(&b);
+        let _motion = MotionSample::parse(&b);
     }
 
     #[test]

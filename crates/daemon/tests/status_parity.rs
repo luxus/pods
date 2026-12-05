@@ -94,23 +94,13 @@ mod tests {
     ) -> BTreeMap<&'static str, Variant<'static>> {
         let flag = |value: &Value| value.as_bool().unwrap_or_default();
         let word = |key: &str| document[key].as_str().unwrap_or_default().to_owned();
-        let byte = |value: &Value| {
-            value
-                .as_u64()
-                .and_then(|number| u8::try_from(number).ok())
-                .unwrap_or(u8::MAX)
-        };
-        let count = |value: &Value| {
-            value
-                .as_u64()
-                .and_then(|number| u32::try_from(number).ok())
-                .unwrap_or(u32::MAX)
-        };
-        let battery = |side: &Value| {
+        let byte = |v: &Value| u8::try_from(v.as_u64().unwrap_or(u64::MAX)).unwrap_or(u8::MAX);
+        let count = |v: &Value| u32::try_from(v.as_u64().unwrap_or(u64::MAX)).unwrap_or(u32::MAX);
+        let battery = |s: &Value| {
             (
-                flag(&side["available"]),
-                flag(&side["charging"]),
-                byte(&side["level"]),
+                flag(&s["available"]),
+                flag(&s["charging"]),
+                byte(&s["level"]),
             )
         };
         let noise = NoiseMode::try_from(byte(&document["noise_mode"]))
@@ -141,7 +131,7 @@ mod tests {
             .filter_map(|(key, _)| key.strip_prefix(CAPABILITY_PREFIX))
             .map(str::to_owned)
             .collect();
-        BTreeMap::from([
+        let mut map = BTreeMap::from([
             ("Connected", Variant::from(flag(&document["connected"]))),
             ("DeviceName", Variant::from(word("device_name"))),
             ("ModelName", Variant::from(word("model_name"))),
@@ -190,7 +180,48 @@ mod tests {
                 "MicNonfinite",
                 Variant::from(count(&document["mic_nonfinite"])),
             ),
-        ])
+        ]);
+        map.extend(sensor_properties(document));
+        map
+    }
+
+    fn sensor_properties(document: &Value) -> [(&'static str, Variant<'static>); 6] {
+        let flag = |key: &str| document[key].as_bool().unwrap_or_default();
+        let word = |key: &str| document[key].as_str().unwrap_or_default().to_owned();
+        let signed = |key: &str| {
+            document[key]
+                .as_i64()
+                .and_then(|number| i16::try_from(number).ok())
+        };
+        let bpm = document["heart_rate_bpm"]
+            .as_u64()
+            .and_then(|number| u8::try_from(number).ok())
+            .unwrap_or(0);
+        let orientation = match (
+            signed("head_tracking_pitch"),
+            signed("head_tracking_yaw"),
+            signed("head_tracking_roll"),
+        ) {
+            (Some(pitch), Some(yaw), Some(roll)) => (true, pitch, yaw, roll),
+            _ => (false, 0, 0, 0),
+        };
+        [
+            (
+                "HeartRateEnabled",
+                Variant::from(flag("heart_rate_enabled")),
+            ),
+            ("HeartRateState", Variant::from(word("heart_rate_state"))),
+            ("HeartRateBpm", Variant::from(bpm)),
+            (
+                "HeadTrackingEnabled",
+                Variant::from(flag("head_tracking_enabled")),
+            ),
+            (
+                "HeadTrackingState",
+                Variant::from(word("head_tracking_state")),
+            ),
+            ("HeadTrackingOrientation", Variant::from(orientation)),
+        ]
     }
 
     /// What one read of the four surfaces shows apart from `pods status`, one line each.

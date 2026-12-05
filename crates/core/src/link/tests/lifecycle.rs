@@ -646,6 +646,18 @@ fn reset_device_clears_the_link_fields_and_keeps_preferences() {
         mic_models: confirmed_models(),
         audio_server: AudioServer::Up,
         advert_intake: AdvertIntake::Listening,
+        heart_rate: crate::state::HeartRate {
+            enabled: true,
+            state: crate::state::SensorState::Active,
+            bpm: Some(72),
+        },
+        head_tracking: crate::state::HeadTracking {
+            enabled: true,
+            state: crate::state::SensorState::Active,
+            pitch: Some(3),
+            yaw: Some(-5),
+            roll: Some(1),
+        },
     };
     let kept = state.clone();
     state.reset_device();
@@ -662,6 +674,14 @@ fn reset_device_clears_the_link_fields_and_keeps_preferences() {
             primary: None,
             lid_state: LidState::Unknown,
             advert_device: None,
+            heart_rate: crate::state::HeartRate {
+                enabled: true,
+                ..defaults.heart_rate
+            },
+            head_tracking: crate::state::HeadTracking {
+                enabled: true,
+                ..defaults.head_tracking
+            },
             ..kept
         }
     );

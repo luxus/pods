@@ -8,8 +8,9 @@ use zbus::{OwnedVariant, Result, Variant, fdo, interface};
 
 use super::Commands;
 use super::labels::{
-    ADAPTIVE_NOISE, CONVERSATION_AWARENESS, EAR_DETECTION, NOT_CONNECTED, ONE_BUD_ANC, Part,
-    battery_rows, device_label, ear_choices, mnemonic_safe, mode_label, offered_modes,
+    ADAPTIVE_NOISE, CONVERSATION_AWARENESS, EAR_DETECTION, HEAD_TRACKING, HEART_RATE,
+    NOT_CONNECTED, ONE_BUD_ANC, Part, battery_rows, device_label, ear_choices,
+    head_tracking_menu_label, heart_rate_menu_label, mnemonic_safe, mode_label, offered_modes,
 };
 
 pub(super) const MENU_PATH: &str = "/MenuBar";
@@ -212,7 +213,12 @@ fn rows(state: &State, error: Option<&str>) -> Vec<Row> {
 
 fn add_switches(rows: &mut Vec<Row>, state: &State) {
     let caps = state.capabilities();
-    if caps.conversational_awareness || caps.ear_detection || caps.one_bud_anc {
+    if caps.conversational_awareness
+        || caps.ear_detection
+        || caps.one_bud_anc
+        || caps.heart_rate
+        || caps.head_tracking
+    {
         rows.push(Row::separator(9));
     }
     for (id, label, available, selected, command) in [
@@ -229,6 +235,20 @@ fn add_switches(rows: &mut Vec<Row>, state: &State) {
             caps.one_bud_anc,
             state.one_bud_anc_mode,
             Command::SetOneBudAnc(!state.one_bud_anc_mode),
+        ),
+        (
+            26,
+            heart_rate_menu_label(state, &mnemonic(HEART_RATE, 'H')),
+            caps.heart_rate,
+            state.heart_rate.enabled,
+            Command::SetHeartRate(!state.heart_rate.enabled),
+        ),
+        (
+            27,
+            head_tracking_menu_label(state, &mnemonic(HEAD_TRACKING, 'k')),
+            caps.head_tracking,
+            state.head_tracking.enabled,
+            Command::SetHeadTracking(!state.head_tracking.enabled),
         ),
     ] {
         if available {

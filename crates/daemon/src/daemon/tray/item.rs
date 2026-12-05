@@ -6,7 +6,8 @@ use zbus::{Result, interface};
 
 use super::Commands;
 use super::labels::{
-    battery_summary, device_label, escape_markup, needs_attention, next_mode, scrolled_level,
+    battery_summary, device_label, escape_markup, heart_rate_tooltip_part, needs_attention,
+    next_mode, scrolled_level,
 };
 use super::menu::MENU_PATH;
 
@@ -64,7 +65,14 @@ pub(super) struct Presentation {
 
 impl From<&State> for Presentation {
     fn from(state: &State) -> Self {
-        let battery = battery_summary(state);
+        let mut battery = battery_summary(state);
+        if let Some(heart_rate) = heart_rate_tooltip_part(state) {
+            if battery.is_empty() {
+                battery = heart_rate;
+            } else {
+                battery = format!("{battery} · {heart_rate}");
+            }
+        }
         let capabilities = state.capabilities();
         let icon = if capabilities.is_headset {
             Icon::Max

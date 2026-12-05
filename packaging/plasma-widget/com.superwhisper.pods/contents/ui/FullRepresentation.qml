@@ -18,7 +18,10 @@ Item {
     readonly property var batteryRows: PodsModel.batteryRows(Model, status)
     readonly property var modes: PodsModel.availableModes(Model, status)
     readonly property bool showSwitches: status.connected
-        && (status.supportsConversationalAwareness || status.supportsOneBudANC)
+        && (status.supportsConversationalAwareness
+            || status.supportsOneBudANC
+            || status.supportsHeartRate
+            || status.supportsHeadTracking)
     readonly property bool showEar: Model.showsEarDetection(status)
     readonly property var earOptions: Model.earChoices(status.isHeadset)
     // The system tray already draws an applet header with the icon; avoid doubling it there.
@@ -265,6 +268,29 @@ Item {
             caption: Model.CAPTION_ONE_BUD_ANC
             active: full.status.oneBudANC
             onToggled: (enabled) => full.applet.setOneBudAnc(enabled)
+        }
+
+        ToggleRow {
+            Layout.fillWidth: true
+            visible: full.status.connected && full.status.supportsHeartRate
+            title: Model.LABEL_HEART_RATE
+            caption: Model.heartRateCaption(full.status.heartRateState, full.status.heartRateBpm)
+            active: full.status.heartRateEnabled
+            onToggled: (enabled) => full.applet.setHeartRate(enabled)
+        }
+
+        ToggleRow {
+            Layout.fillWidth: true
+            visible: full.status.connected && full.status.supportsHeadTracking
+            title: Model.LABEL_HEAD_TRACKING
+            caption: Model.headTrackingCaption(
+                full.status.headTrackingState,
+                full.status.headTrackingPitch,
+                full.status.headTrackingYaw,
+                full.status.headTrackingRoll
+            )
+            active: full.status.headTrackingEnabled
+            onToggled: (enabled) => full.applet.setHeadTracking(enabled)
         }
 
         Kirigami.Separator {

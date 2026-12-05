@@ -15,11 +15,18 @@ fn every_prefs() -> Vec<Prefs> {
             MicPref::ALL.map(move |microphone| (ear_detection, notifications, microphone))
         })
         .flat_map(|(ear_detection, notifications, microphone)| {
-            model_lists().map(|mic_models| Prefs {
-                ear_detection,
-                notifications,
-                microphone,
-                mic_models,
+            model_lists().into_iter().flat_map(move |mic_models| {
+                [false, true].into_iter().flat_map(move |heart_rate| {
+                    let mic_models = mic_models.clone();
+                    [false, true].into_iter().map(move |head_tracking| Prefs {
+                        ear_detection,
+                        notifications,
+                        microphone,
+                        mic_models: mic_models.clone(),
+                        heart_rate,
+                        head_tracking,
+                    })
+                })
             })
         })
         .collect()
@@ -70,10 +77,12 @@ fn a_file_without_the_microphone_key_reads_auto_and_keeps_its_other_choices() {
         notifications: false,
         microphone: MicPref::Auto,
         mic_models: MicModels::default(),
+        heart_rate: false,
+        head_tracking: false,
     };
     assert!(
         render(&expected)
-            .starts_with(r#"{"ear_detection":"both","mic_models":[],"microphone":"auto","#)
+            .starts_with(r#"{"ear_detection":"both","head_tracking":false,"heart_rate":false,"mic_models":[],"microphone":"auto","#)
     );
     assert!(render(&expected).contains(r#""version":1"#));
     assert_eq!(read, Ok(expected));
@@ -155,6 +164,14 @@ fn a_cut_or_wrong_file_is_refused() {
         (
             r#"{"version":1,"ear_detection":"one","notifications":true,"microphone":null}"#,
             PrefsError::Microphone,
+        ),
+        (
+            r#"{"version":1,"ear_detection":"one","notifications":true,"heart_rate":"true"}"#,
+            PrefsError::HeartRate,
+        ),
+        (
+            r#"{"version":1,"ear_detection":"one","notifications":true,"head_tracking":1}"#,
+            PrefsError::HeadTracking,
         ),
     ] {
         assert_eq!(parse(text), Err(error), "{text}");

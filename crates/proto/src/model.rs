@@ -51,6 +51,8 @@ pub struct Capabilities {
     pub is_headset: bool,
     /// Known AirPods report wear, including head detection on AirPods Max.
     pub ear_detection: bool,
+    pub heart_rate: bool,
+    pub head_tracking: bool,
 }
 
 /// Apple's published model numbers (support.apple.com/en-us/109525), sorted by model number.
@@ -250,9 +252,15 @@ impl Model {
             ..listening_modes
         };
         match self {
-            Self::AirPods1 | Self::AirPods2 | Self::AirPods3 | Self::AirPods4 => Capabilities {
+            Self::AirPods1 | Self::AirPods2 => Capabilities {
                 noise_off: true,
                 ear_detection: true,
+                ..Capabilities::default()
+            },
+            Self::AirPods3 | Self::AirPods4 => Capabilities {
+                noise_off: true,
+                ear_detection: true,
+                head_tracking: true,
                 ..Capabilities::default()
             },
             Self::Unknown => Capabilities {
@@ -261,28 +269,38 @@ impl Model {
             },
             Self::AirPodsMaxLightning | Self::AirPodsMaxUSBC => Capabilities {
                 is_headset: true,
+                head_tracking: true,
                 ..listening_modes
             },
             Self::AirPodsMax2 => Capabilities {
                 is_headset: true,
+                head_tracking: true,
                 ..h2_listening
             },
             Self::AirPods4ANC | Self::AirPods5 | Self::AirPods5WirelessCase => Capabilities {
                 one_bud_anc: true,
+                head_tracking: true,
                 ..h2_listening
             },
             Self::AirPodsPro => Capabilities {
                 one_bud_anc: true,
                 is_pro_series: true,
+                head_tracking: true,
                 ..listening_modes
             },
-            Self::AirPodsPro2Lightning | Self::AirPodsPro2USBC | Self::AirPodsPro3 => {
-                Capabilities {
-                    one_bud_anc: true,
-                    is_pro_series: true,
-                    ..h2_listening
-                }
-            }
+            Self::AirPodsPro2Lightning | Self::AirPodsPro2USBC => Capabilities {
+                one_bud_anc: true,
+                is_pro_series: true,
+                head_tracking: true,
+                ..h2_listening
+            },
+            Self::AirPodsPro3 => Capabilities {
+                one_bud_anc: true,
+                is_pro_series: true,
+                heart_rate: true,
+                head_tracking: true,
+                ..h2_listening
+            },
         }
     }
 }

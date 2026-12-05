@@ -34,6 +34,8 @@ pub(crate) fn any_command() -> impl Strategy<Value = Command> {
         (0..=ADAPTIVE_LEVEL_MAX).prop_map(|percent| Command::SetAdaptiveLevel(level(percent))),
         any::<bool>().prop_map(Command::SetNotifications),
         proptest::sample::select(MicPref::ALL.to_vec()).prop_map(Command::SetMicrophone),
+        any::<bool>().prop_map(Command::SetHeartRate),
+        any::<bool>().prop_map(Command::SetHeadTracking),
         Just(Command::Connect),
         Just(Command::Disconnect),
         Just(Command::Forget),
@@ -89,6 +91,18 @@ proptest! {
             Command::SetMicrophone(preference) => {
                 expected.microphone = Microphone::new(preference);
             }
+            Command::SetHeartRate(enabled) => {
+                expected.heart_rate.enabled = enabled;
+                if !enabled {
+                    expected.heart_rate.clear_reading();
+                }
+            }
+            Command::SetHeadTracking(enabled) => {
+                expected.head_tracking.enabled = enabled;
+                if !enabled {
+                    expected.head_tracking.clear_reading();
+                }
+            }
             Command::SetConversationalAwareness(enabled) => {
                 expected.conversational_awareness = enabled;
             }
@@ -115,7 +129,9 @@ proptest! {
         let expected = match command {
             Command::SetEarDetection(_)
             | Command::SetNotifications(_)
-            | Command::SetMicrophone(_) => Outcome::Confirmed,
+            | Command::SetMicrophone(_)
+            | Command::SetHeartRate(_)
+            | Command::SetHeadTracking(_) => Outcome::Confirmed,
             Command::Reopen => Outcome::Refused(CommandError::Headless),
             Command::SetNoise(_)
             | Command::SetConversationalAwareness(_)

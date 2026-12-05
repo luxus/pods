@@ -114,6 +114,8 @@ Deno.test('Pro 2 Omarchy layout: modes, Adaptive slider gating, switches, ear de
     assertEq(ext._switches.map(sw => [sw.button.accessible_name, sw.button.toggle_mode, sw.button.checked]), [
         ['Conversation Awareness', true, false],
         ['One-Bud ANC', true, false],
+        ['Heart rate', true, false],
+        ['Head tracking', true, false],
     ], 'switch accessibility');
     assert(!ext._modes[3].text.has_style_class_name('pods-mode-selected'), 'no selection fill class');
 
@@ -654,7 +656,7 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
     quick._modes[1].item.emit('activate');
     assertEq(harness.state.calls.at(-1).args, ['transparency'], 'tile mode item');
     assertEq(quick._switches.map(sw => [sw.item.label.text, sw.item.visible]),
-        [['Conversation Awareness', true], ['One-Bud ANC', true]], 'tile switches');
+        [['Conversation Awareness', true], ['One-Bud ANC', true], ['Heart rate', false], ['Head tracking', false]], 'tile switches');
     quick._switches[0].item.toggle();
     assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args],
         ['SetConversationalAwareness', [true]], 'tile switch call');
@@ -716,4 +718,95 @@ Deno.test('Quick Settings tile mirrors the status, toggles noise control and tea
         if (key === 'indicator' || key === 'toggle' || key === '_signals' || key === '_adaptive')
             assertEq(value, null, `tile released ${key}`);
     }
+});
+
+Deno.test('Heart rate and Head tracking switches show live state in panel and Quick Settings', () => {
+    const ext = enableExtension();
+    harness.appear(':1.91');
+    harness.resolveGet(harness.state.calls[0], makeStatus({
+        model_name: 'AirPods Pro 3',
+        supports_heart_rate: true,
+        supports_head_tracking: true,
+    }));
+
+    const quick = ext._quick;
+    const [, , hrRow, htRow] = ext._switches;
+    const [, , hrQuick, htQuick] = quick._switches;
+    assert(hrRow.row.visible && htRow.row.visible, 'Pro 3 shows both sensor rows in popup');
+    assert(hrQuick.item.visible && htQuick.item.visible, 'Pro 3 shows both sensor rows in Quick Settings');
+    assertEq(hrRow.captionLabel.text, 'Measure your pulse while wearing AirPods', 'default heart rate caption');
+    assertEq(htRow.captionLabel.text, 'Track head movement while wearing AirPods', 'default head tracking caption');
+
+    hrRow.button.click();
+    assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args], ['SetHeartRate', [true]],
+        'popup heart rate click sends SetHeartRate(true)');
+    htQuick.item.toggle();
+    assertEq([harness.state.calls.at(-1).method, harness.state.calls.at(-1).args], ['SetHeadTracking', [true]],
+        'Quick Settings head tracking toggle sends SetHeadTracking(true)');
+
+    harness.emitStatus(makeStatus({
+        model_name: 'AirPods Pro 3',
+        supports_heart_rate: true,
+        supports_head_tracking: true,
+        heart_rate_enabled: true,
+        heart_rate_state: 'waiting',
+        head_tracking_enabled: true,
+        head_tracking_state: 'waiting',
+    }));
+    assertEq(hrRow.captionLabel.text, 'Waiting for pulse', 'waiting heart rate caption');
+    assertEq(htRow.captionLabel.text, 'Waiting for movement', 'waiting head tracking caption');
+    assertEq([hrQuick.item.label.text, htQuick.item.label.text], ['Heart rate', 'Head tracking'],
+        'Quick Settings titles stay plain while waiting');
+
+    harness.emitStatus(makeStatus({
+        model_name: 'AirPods Pro 3',
+        supports_heart_rate: true,
+        supports_head_tracking: true,
+        heart_rate_enabled: true,
+        heart_rate_state: 'not_worn',
+        head_tracking_enabled: true,
+        head_tracking_state: 'not_worn',
+    }));
+    assertEq(hrRow.captionLabel.text, 'Put an AirPod in your ear', 'not_worn heart rate caption');
+    assertEq(htRow.captionLabel.text, 'Put an AirPod in your ear', 'not_worn head tracking caption');
+
+    harness.emitStatus(makeStatus({
+        model_name: 'AirPods Pro 3',
+        supports_heart_rate: true,
+        supports_head_tracking: true,
+        heart_rate_enabled: true,
+        heart_rate_state: 'active',
+        heart_rate_bpm: 72,
+        head_tracking_enabled: true,
+        head_tracking_state: 'active',
+        head_tracking_pitch: -4,
+        head_tracking_yaw: 12,
+        head_tracking_roll: 2,
+    }));
+    assertEq(hrRow.captionLabel.text, '72 bpm', 'active heart rate caption');
+    assertEq(htRow.captionLabel.text, 'P -4° · Y 12° · R 2°', 'active head tracking caption');
+    assertEq(hrQuick.item.label.text, 'Heart rate · 72 bpm', 'Quick Settings live bpm title');
+    assertEq(htQuick.item.label.text, 'Head tracking · P -4° Y 12° R 2°', 'Quick Settings live orientation title');
+
+    harness.emitStatus(makeStatus({
+        model_name: 'AirPods Pro 3',
+        supports_heart_rate: true,
+        supports_head_tracking: true,
+        heart_rate_enabled: false,
+        heart_rate_state: 'off',
+        head_tracking_enabled: false,
+        head_tracking_state: 'off',
+    }));
+    assertEq(hrRow.captionLabel.text, 'Measure your pulse while wearing AirPods', 'reset heart rate caption');
+    assertEq(htRow.captionLabel.text, 'Track head movement while wearing AirPods', 'reset head tracking caption');
+
+    harness.emitStatus(makeStatus({
+        model_name: 'AirPods Pro 2',
+        supports_heart_rate: false,
+        supports_head_tracking: true,
+    }));
+    assert(!hrRow.row.visible && htRow.row.visible, 'Pro 2 hides Heart rate and shows Head tracking in popup');
+    assert(!hrQuick.item.visible && htQuick.item.visible, 'Pro 2 hides Heart rate and shows Head tracking in Quick Settings');
+
+    ext.disable();
 });

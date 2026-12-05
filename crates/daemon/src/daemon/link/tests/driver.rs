@@ -359,7 +359,7 @@ fn set_writes_in_the_turn_it_is_read() {
 fn oversized_sdu_is_dropped_and_the_link_stays_up() {
     let pods = Pods::new(Profile::default());
     let (running, _connects) = link_up(&pods);
-    let oversized = vec![0x04; 5000];
+    let oversized = vec![0x04; RECV_BUFFER_LEN + 1024];
     assert!(oversized.len() > RECV_BUFFER_LEN);
     pods.send(&oversized);
     let state = wait_for_battery(&pods, &running.hub(), SENTINEL);

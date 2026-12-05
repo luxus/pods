@@ -507,6 +507,7 @@ fn asks(effects: Vec<Effect>) -> Vec<Asks> {
             | Effect::Mic(_)
             | Effect::ResyncMic
             | Effect::Dictation(_)
+            | Effect::LinkSend(_)
             | Effect::Log(_)
             | Effect::Exited => {}
         }

@@ -7,6 +7,7 @@ use pods_proto::ear::EarReport;
 use pods_proto::keys::ProximityKeys;
 use pods_proto::metadata::{FIELD_MAX_BYTES, Metadata};
 use pods_proto::packet::{Incoming, classify, opcode_of};
+use pods_proto::sensor;
 use pods_proto::uplink::UplinkState;
 use pods_samples::awareness_of;
 use pods_samples::uplink::{session_marker, state_marker};
@@ -16,11 +17,12 @@ const METADATA_HEADER: [u8; 6] = [0x04, 0x00, 0x04, 0x00, 0x1d, 0x00];
 /// Every packet the pods send after the handshake starts with these bytes; the opcode follows.
 const ACCESSORY_HEADER: [u8; 4] = [0x04, 0x00, 0x04, 0x00];
 /// The opcodes that `classify` does not always report as `Other`.
-const ROUTED_OPCODES: [u16; 9] = [
+const ROUTED_OPCODES: [u16; 10] = [
     0x0004,
     0x0006,
     0x0009,
     0x000e,
+    sensor::OPCODE,
     0x001d,
     0x0031,
     awareness::OPCODE,
@@ -107,6 +109,7 @@ proptest! {
             0x0009 => ControlCommand::parse(&sdu).map(Incoming::Control),
             0x001d => Metadata::parse(&sdu).map(Incoming::Metadata),
             0x0031 => ProximityKeys::parse(&sdu).map(Incoming::Keys),
+            sensor::OPCODE => sensor::parse(&sdu).map(|parsed| parsed.map_or(Incoming::Other { opcode }, Incoming::Sensor)),
             awareness::OPCODE => Ok(awareness::parse(&sdu).map_or(Incoming::Other { opcode }, Incoming::Awareness)),
             0x0058 => Ok(Incoming::Uplink(&sdu)),
             0x000e | 0x0055 => {

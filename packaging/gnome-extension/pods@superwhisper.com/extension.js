@@ -12,7 +12,8 @@ import {PodsQuickToggle} from './quickSettings.js';
 import {
     ADAPTIVE_MODE, ADAPTIVE_TITLE, AdaptiveSlider, BATTERIES, BATTERY_TITLE, DAEMON_DOWN_GUIDANCE,
     DAEMON_DOWN_TEXT, DEFAULT_NAME, EAR_TITLE, MODES, MODE_TITLE, SWITCHES, deviceName, earChoices, earValue,
-    hasBattery, isLow, lowTextStyleFor, lowestText, oneSentence, podMeta, setClass, subtitleFor, variantFor, wornCells,
+    hasBattery, isLow, lowTextStyleFor, lowestText, oneSentence, podMeta, setClass, subtitleFor, switchCaption,
+    variantFor, wornCells,
 } from './shared.js';
 
 const BUS_NAME = 'com.superwhisper.Pods';
@@ -293,7 +294,8 @@ export default class PodsExtension extends Extension {
         const box = new St.BoxLayout({style_class: 'pods-toggle-content', x_expand: true});
         const labels = vbox({style_class: 'pods-toggle-labels', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         labels.add_child(new St.Label({text: title, style_class: 'pods-toggle-title'}));
-        labels.add_child(new St.Label({text: caption, style_class: 'pods-toggle-caption'}));
+        const captionLabel = new St.Label({text: caption, style_class: 'pods-toggle-caption'});
+        labels.add_child(captionLabel);
         const toggle = new PopupMenu.Switch(false);
         toggle.y_align = Clutter.ActorAlign.CENTER;
         box.add_child(labels);
@@ -313,7 +315,7 @@ export default class PodsExtension extends Extension {
             action(next);
         });
         const row = this._row(button, 'pods-compact-row');
-        return {row, button, toggle, key, capability};
+        return {row, button, toggle, captionLabel, caption, key, capability};
     }
 
     _showError(message) {
@@ -535,13 +537,14 @@ export default class PodsExtension extends Extension {
             this._adaptive.cancel();
 
         let anySwitch = false;
-        for (const {row, button, toggle, key, capability} of this._switches) {
+        for (const {row, button, toggle, captionLabel, caption, key, capability} of this._switches) {
             const show = !!(state.connected && state[capability]);
             row.visible = show;
             if (show) {
                 anySwitch = true;
                 toggle.state = !!state[key];
                 button.checked = toggle.state;
+                captionLabel.text = switchCaption(key, state, caption);
             }
         }
 

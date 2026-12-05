@@ -7,6 +7,7 @@ use crate::ear::EarReport;
 use crate::error::{HEADER_LEN, ParseError, Parser};
 use crate::keys::ProximityKeys;
 use crate::metadata::Metadata;
+use crate::sensor::{self, SensorPacket};
 use crate::uplink::UplinkState;
 use crate::uplink::state::{self, SESSION_OPCODE, STATE_OPCODE};
 
@@ -30,6 +31,7 @@ pub enum Incoming<'a> {
     Metadata(Metadata),
     Keys(ProximityKeys),
     Awareness(Awareness),
+    Sensor(SensorPacket),
     /// The whole packet, for `UplinkPacket::parse`.
     Uplink(&'a [u8]),
     /// One of the two markers by which the pods say whether the uplink runs.
@@ -62,6 +64,10 @@ pub fn classify(sdu: &[u8]) -> Result<Incoming<'_>, ParseError> {
         awareness::OPCODE => {
             awareness::parse(sdu).map_or(Incoming::Other { opcode }, Incoming::Awareness)
         }
+        sensor::OPCODE => match sensor::parse(sdu)? {
+            Some(packet) => Incoming::Sensor(packet),
+            None => Incoming::Other { opcode },
+        },
         OPCODE_UPLINK => Incoming::Uplink(sdu),
         STATE_OPCODE | SESSION_OPCODE => match state::parse(sdu) {
             Some(state) => Incoming::UplinkState(state),
@@ -248,6 +254,7 @@ mod tests {
                 Incoming::Foreign => counts[4] += 1,
                 Incoming::Other { opcode } => others.push(opcode),
                 Incoming::Awareness(_) => panic!("the first burst carries no awareness report"),
+                Incoming::Sensor(_) => panic!("the first burst carries no sensor packet"),
                 Incoming::Uplink(_) => panic!("the first burst carries no uplink packet"),
                 Incoming::Keys(_) => panic!("the first burst carries no proximity keys"),
                 Incoming::UplinkState(state) => {

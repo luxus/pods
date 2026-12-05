@@ -44,6 +44,8 @@ pub enum Command {
     SetAdaptiveLevel(AdaptiveLevel),
     SetNotifications(bool),
     SetMicrophone(MicPref),
+    SetHeartRate(bool),
+    SetHeadTracking(bool),
     Connect,
     Disconnect,
     Forget,
@@ -180,6 +182,20 @@ pub fn apply(state: &mut State, command: &Command) -> Outcome {
         }
         Command::SetMicrophone(preference) => {
             state.microphone.set_preference(preference);
+            Outcome::Confirmed
+        }
+        Command::SetHeartRate(enabled) => {
+            state.heart_rate.enabled = enabled;
+            if !enabled {
+                state.heart_rate.clear_reading();
+            }
+            Outcome::Confirmed
+        }
+        Command::SetHeadTracking(enabled) => {
+            state.head_tracking.enabled = enabled;
+            if !enabled {
+                state.head_tracking.clear_reading();
+            }
             Outcome::Confirmed
         }
         Command::SetConversationalAwareness(enabled) => {

@@ -344,3 +344,22 @@ Deno.test("the tooltip leads with a refused change while its message lasts", () 
   assertEq(Plasma.toolTipSubText("", "Adaptive", "18%"), "Adaptive, 18%", "no refusal")
   assertEq(Plasma.toolTipSubText("", "Not connected", ""), "Not connected", "no battery")
 })
+
+Deno.test("Plasma sensor switches update holds and issue pods set commands", () => {
+  const started = []
+  const root = {
+    Model: Core, PodsModel: Plasma, daemonUp: true,
+    status: Core.parseStatus(statusLine({ supports_heart_rate: true, supports_head_tracking: true })),
+    pending: null, errorText: "", running: null, queued: [],
+    settleTimer: stubTimer(), settlePoll: stubTimer(), errorTimer: stubTimer(),
+    runner: { connectSource(command) { started.push(command) } },
+  }
+  const widget = loadWidget(root)
+  const prefix = 'PATH="$HOME/.local/bin:$PATH" pods '
+  widget.setHeartRate(true)
+  widget.setHeadTracking(true)
+  assertEq(started, [prefix + "set heart_rate true"], "first sensor command runs at once")
+  assertEq([root.status.heartRateEnabled, root.status.headTrackingEnabled], [true, true], "both switches hold optimistically")
+  widget.commandFinished(0, "")
+  assertEq(started.at(-1), prefix + "set head_tracking true", "queued head_tracking command drains next")
+})

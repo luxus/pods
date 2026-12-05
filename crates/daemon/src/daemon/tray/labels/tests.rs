@@ -190,3 +190,33 @@ fn scroll_steps_the_adaptive_level_by_five_only_in_adaptive() {
         "scroll does nothing outside Adaptive"
     );
 }
+
+#[test]
+fn heart_rate_and_head_tracking_labels_show_active_readings() {
+    let mut state = pro(NoiseMode::Anc);
+    assert_eq!(heart_rate_menu_label(&state, "_Heart rate"), "_Heart rate");
+    assert_eq!(heart_rate_tooltip_part(&state), None);
+    assert_eq!(
+        head_tracking_menu_label(&state, "Head trac_king"),
+        "Head trac_king"
+    );
+
+    state.heart_rate.enabled = true;
+    state.heart_rate.state = SensorState::Active;
+    state.heart_rate.bpm = Some(72);
+    state.head_tracking.enabled = true;
+    state.head_tracking.state = SensorState::Active;
+    state.head_tracking.pitch = Some(-4);
+    state.head_tracking.yaw = Some(12);
+    state.head_tracking.roll = Some(2);
+
+    assert_eq!(
+        heart_rate_menu_label(&state, "_Heart rate"),
+        "_Heart rate (72 bpm)"
+    );
+    assert_eq!(heart_rate_tooltip_part(&state), Some("72 bpm".to_owned()));
+    assert_eq!(
+        head_tracking_menu_label(&state, "Head trac_king"),
+        "Head trac_king (P -4° Y 12° R 2°)"
+    );
+}

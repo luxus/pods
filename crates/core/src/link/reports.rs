@@ -76,6 +76,7 @@ impl Machine {
                 .collect(),
             Incoming::UplinkState(uplink) => vec![Action::Signal(Signal::Uplink(uplink))],
             Incoming::Awareness(awareness) => vec![Action::Signal(Signal::Awareness(awareness))],
+            Incoming::Sensor(packet) => vec![Action::Signal(Signal::Sensor(packet))],
             Incoming::Uplink(_) | Incoming::Other { .. } | Incoming::Foreign => Vec::new(),
         }
     }

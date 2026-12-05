@@ -1,7 +1,7 @@
 //! The tray's words and pure rules, kept in step with the GNOME extension and the Omarchy panel.
 
 use pods_core::command::AdaptiveLevel;
-use pods_core::state::{EarDetectionBehavior, LidState, State};
+use pods_core::state::{EarDetectionBehavior, LidState, SensorState, State};
 use pods_core::status::in_ear;
 use pods_proto::battery::{Charge, Component};
 use pods_proto::noise::NoiseMode;
@@ -15,6 +15,8 @@ const DEFAULT_NAME: &str = "AirPods";
 /// The words `docs/ui-labels.md` lists, which `tests/ui_labels.test.js` holds to the other surfaces.
 pub(super) const CONVERSATION_AWARENESS: &str = "Conversation Awareness";
 pub(super) const ONE_BUD_ANC: &str = "One-Bud ANC";
+pub(super) const HEART_RATE: &str = "Heart rate";
+pub(super) const HEAD_TRACKING: &str = "Head tracking";
 pub(super) const EAR_DETECTION: &str = "Ear detection";
 pub(super) const ADAPTIVE_NOISE: &str = "Adaptive noise";
 pub(super) const NOT_CONNECTED: &str = "Not connected";
@@ -294,6 +296,41 @@ pub(super) fn scrolled_level(
         return None;
     }
     AdaptiveLevel::new(next).ok()
+}
+
+pub(super) fn heart_rate_menu_label(state: &State, base: &str) -> String {
+    if state.heart_rate.state == SensorState::Active
+        && let Some(bpm) = state.heart_rate.bpm
+    {
+        format!("{base} ({bpm} bpm)")
+    } else {
+        base.to_owned()
+    }
+}
+
+pub(super) fn head_tracking_menu_label(state: &State, base: &str) -> String {
+    if state.head_tracking.state == SensorState::Active
+        && let (Some(pitch), Some(yaw), Some(roll)) = (
+            state.head_tracking.pitch,
+            state.head_tracking.yaw,
+            state.head_tracking.roll,
+        )
+    {
+        format!("{base} (P {pitch}° Y {yaw}° R {roll}°)")
+    } else {
+        base.to_owned()
+    }
+}
+
+pub(super) fn heart_rate_tooltip_part(state: &State) -> Option<String> {
+    if state.connected
+        && state.heart_rate.state == SensorState::Active
+        && let Some(bpm) = state.heart_rate.bpm
+    {
+        Some(format!("{bpm} bpm"))
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

@@ -33,6 +33,16 @@ pub const ADDITIVE_KEYS: &[&str] = &[
     "mic_span_restarts",
     "mic_span_gone_frames",
     "mic_span_peak_dbfs",
+    "supports_heart_rate",
+    "supports_head_tracking",
+    "heart_rate_enabled",
+    "heart_rate_state",
+    "heart_rate_bpm",
+    "head_tracking_enabled",
+    "head_tracking_state",
+    "head_tracking_pitch",
+    "head_tracking_yaw",
+    "head_tracking_roll",
 ];
 
 /// Keys in ascending byte order, as the C++ `QJsonObject` writes them.
@@ -90,6 +100,11 @@ pub fn to_status_object(state: &State) -> Value {
             "supports_one_bud_anc",
             Value::from(capabilities.one_bud_anc),
         ),
+        ("supports_heart_rate", Value::from(capabilities.heart_rate)),
+        (
+            "supports_head_tracking",
+            Value::from(capabilities.head_tracking),
+        ),
         ("model_number", Value::from(state.model_number.as_str())),
         (
             "ear_detection_behavior",
@@ -120,8 +135,35 @@ pub fn to_status_object(state: &State) -> Value {
         ("mic_span_gone_frames", Value::from(span.gone_frames)),
         ("mic_span_peak_dbfs", Value::from(span.peak_dbfs())),
     ]);
+    fields.extend(sensor_fields(state));
     fields.extend(counter_fields(&state.counters));
     object(fields)
+}
+
+/// The heart rate and head tracking fields.
+fn sensor_fields(state: &State) -> [(&'static str, Value); 8] {
+    [
+        ("heart_rate_enabled", Value::from(state.heart_rate.enabled)),
+        (
+            "heart_rate_state",
+            Value::from(state.heart_rate.state.word()),
+        ),
+        ("heart_rate_bpm", Value::from(state.heart_rate.bpm)),
+        (
+            "head_tracking_enabled",
+            Value::from(state.head_tracking.enabled),
+        ),
+        (
+            "head_tracking_state",
+            Value::from(state.head_tracking.state.word()),
+        ),
+        (
+            "head_tracking_pitch",
+            Value::from(state.head_tracking.pitch),
+        ),
+        ("head_tracking_yaw", Value::from(state.head_tracking.yaw)),
+        ("head_tracking_roll", Value::from(state.head_tracking.roll)),
+    ]
 }
 
 /// The `_total` keys, one per counter.

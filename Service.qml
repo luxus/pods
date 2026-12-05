@@ -22,10 +22,20 @@ Item {
   property bool supportsAdaptive: false
   property bool supportsConversationalAwareness: false
   property bool supportsOneBudANC: false
+  property bool supportsHeartRate: false
+  property bool supportsHeadTracking: false
   property int noiseMode: Model.NOISE_UNKNOWN
   property int adaptiveNoiseLevel: 0
   property bool oneBudANC: false
   property bool conversationalAwareness: false
+  property bool heartRateEnabled: false
+  property string heartRateState: "off"
+  property var heartRateBpm: null
+  property bool headTrackingEnabled: false
+  property string headTrackingState: "off"
+  property var headTrackingPitch: null
+  property var headTrackingYaw: null
+  property var headTrackingRoll: null
   property int earDetectionBehavior: Model.EAR_PAUSE_ONE_OUT
   property string mic: ""
   property string micDictation: ""
@@ -113,6 +123,12 @@ Item {
     isHeadset = false
     mic = ""
     micDictation = ""
+    heartRateState = "off"
+    heartRateBpm = null
+    headTrackingState = "off"
+    headTrackingPitch = null
+    headTrackingYaw = null
+    headTrackingRoll = null
     schemaUnsupported = false
     lastError = ""
   }
@@ -131,6 +147,8 @@ Item {
     supportsAdaptive = status.supportsAdaptive
     supportsConversationalAwareness = status.supportsConversationalAwareness
     supportsOneBudANC = status.supportsOneBudANC
+    supportsHeartRate = status.supportsHeartRate
+    supportsHeadTracking = status.supportsHeadTracking
     leftPod = status.left
     rightPod = status.right
     caseBattery = status.caseBattery
@@ -138,6 +156,12 @@ Item {
     lidState = status.lidState
     mic = status.mic
     micDictation = status.micDictation
+    heartRateState = status.heartRateState
+    heartRateBpm = status.heartRateBpm
+    headTrackingState = status.headTrackingState
+    headTrackingPitch = status.headTrackingPitch
+    headTrackingYaw = status.headTrackingYaw
+    headTrackingRoll = status.headTrackingRoll
 
     const settled = Model.settleHolds(status, _holds)
     _holds = settled.holds
@@ -146,6 +170,8 @@ Item {
     adaptiveNoiseLevel = settled.status.adaptiveNoiseLevel
     oneBudANC = settled.status.oneBudANC
     conversationalAwareness = settled.status.conversationalAwareness
+    heartRateEnabled = settled.status.heartRateEnabled
+    headTrackingEnabled = settled.status.headTrackingEnabled
     earDetectionBehavior = settled.status.earDetectionBehavior
   }
 
@@ -202,6 +228,14 @@ Item {
 
   function setOneBudANC(enabled) {
     _send(Model.switchChange("one_bud_anc", enabled), "oneBudANC", enabled)
+  }
+
+  function setHeartRate(enabled) {
+    _send(Model.switchChange("heart_rate", enabled), "heartRateEnabled", enabled)
+  }
+
+  function setHeadTracking(enabled) {
+    _send(Model.switchChange("head_tracking", enabled), "headTrackingEnabled", enabled)
   }
 
   function setEarDetectionBehavior(behavior) {

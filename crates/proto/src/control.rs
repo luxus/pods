@@ -22,6 +22,7 @@ impl ControlId {
     pub const CONVERSATIONAL_AWARENESS: Self = Self(0x28);
     /// Value 0 to 100.
     pub const ADAPTIVE_NOISE_LEVEL: Self = Self(0x2E);
+    pub const HEART_RATE_MONITOR: Self = Self(0x30);
     pub const ALLOW_OFF_OPTION: Self = Self(0x34);
     /// Enables dictation before START and restores the stem action after the stream ends.
     pub const DOAP_MODE: Self = Self(0x13);

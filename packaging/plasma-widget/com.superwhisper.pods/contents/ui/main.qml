@@ -110,6 +110,14 @@ PlasmoidItem {
         send(PodsModel.switchCommand(Model, "one_bud_anc", on), "oneBudANC", on)
     }
 
+    function setHeartRate(on) {
+        send(PodsModel.switchCommand(Model, "heart_rate", on), "heartRateEnabled", on)
+    }
+
+    function setHeadTracking(on) {
+        send(PodsModel.switchCommand(Model, "head_tracking", on), "headTrackingEnabled", on)
+    }
+
     function setEarDetection(behavior) {
         send(PodsModel.earCommand(Model, behavior), "earDetectionBehavior", behavior)
     }
