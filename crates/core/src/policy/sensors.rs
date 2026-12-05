@@ -8,8 +8,8 @@ use pods_proto::sensor::{
     HEAD_TRACKING_INTERVAL_US, HEART_RATE_INTERVAL_US, HEART_RATE_LOG_TYPE, HeartRateSample,
     LEGACY_HEART_RATE_SERVICES, LEGACY_MOTION_SERVICES, MotionSample, OPEN_SERVICES, Orientation,
     REPORT_INTERVAL_ID, SERVICE_CMA_COMMAND, SERVICE_DEVMOTION6, SERVICE_HEARTRATE,
-    SERVICE_HEARTRATE_COMMAND, SensorKind, SensorPacket, encode_request_all_descriptors,
-    encode_service_setting,
+    SERVICE_HEARTRATE_COMMAND, SERVICE_HEARTRATE_V2, SensorKind, SensorPacket,
+    encode_request_all_descriptors, encode_service_setting,
 };
 
 use super::{Effect, Fact};
@@ -61,10 +61,18 @@ enum MotionStream {
     },
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum LinkProbe {
+    #[default]
+    Idle,
+    Requested,
+    Opened,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Sensors {
     seq: u32,
-    descriptors_requested: bool,
+    probe: LinkProbe,
     announced_heart: Option<u8>,
     announced_motion: Option<u8>,
     heart_descriptor_seen: bool,
@@ -222,7 +230,7 @@ impl Sensors {
 
     fn reset_link(&mut self) {
         self.seq = 0;
-        self.descriptors_requested = false;
+        self.probe = LinkProbe::Idle;
         self.announced_heart = None;
         self.announced_motion = None;
         self.heart_descriptor_seen = false;
@@ -233,14 +241,14 @@ impl Sensors {
     }
 
     fn maybe_request_descriptors(&mut self, state: &State, effects: &mut Vec<Effect>) {
-        if self.descriptors_requested || !state.connected || state.model == Model::Unknown {
+        if self.probe != LinkProbe::Idle || !state.connected || state.model == Model::Unknown {
             return;
         }
         let caps = state.capabilities();
         if !caps.heart_rate && !caps.head_tracking {
             return;
         }
-        self.descriptors_requested = true;
+        self.probe = LinkProbe::Requested;
         let seq = self.next_seq();
         effects.push(Effect::LinkSend(encode_request_all_descriptors(seq)));
     }
@@ -380,7 +388,13 @@ impl Sensors {
 
     fn heart_services(&self) -> Vec<u8> {
         self.announced_heart.map_or_else(
-            || vec![SERVICE_HEARTRATE_COMMAND, SERVICE_HEARTRATE],
+            || {
+                vec![
+                    SERVICE_HEARTRATE_COMMAND,
+                    SERVICE_HEARTRATE_V2,
+                    SERVICE_HEARTRATE,
+                ]
+            },
             |service| vec![service],
         )
     }
@@ -419,6 +433,17 @@ impl Sensors {
     }
 
     fn start_heart_opening(&mut self, now: Duration, attempts: u8, effects: &mut Vec<Effect>) {
+        if self.probe == LinkProbe::Opened {
+            effects.push(Effect::LinkSend(
+                ControlCommand::switch(ControlId::HEART_RATE_MONITOR, true).encode(),
+            ));
+            self.heart = HeartStream::Opening {
+                step: OPEN_SERVICES.len().saturating_add(1),
+                next_at: after(now, HEART_SETTING_DELAY_MS),
+                attempts,
+            };
+            return;
+        }
         if let Some(&(packet, pause_ms)) = OPEN_SERVICES.first() {
             effects.push(Effect::LinkSend(packet.to_vec()));
             self.heart = HeartStream::Opening {
@@ -446,6 +471,11 @@ impl Sensors {
                         attempts,
                     };
                 } else if step == OPEN_SERVICES.len() {
+                    self.probe = LinkProbe::Opened;
+                    if !self.heart_descriptor_seen && !self.motion_descriptor_seen {
+                        let seq = self.next_seq();
+                        effects.push(Effect::LinkSend(encode_request_all_descriptors(seq)));
+                    }
                     effects.push(Effect::LinkSend(
                         ControlCommand::switch(ControlId::HEART_RATE_MONITOR, true).encode(),
                     ));
@@ -454,6 +484,7 @@ impl Sensors {
                         next_at: after(now, HEART_SETTING_DELAY_MS),
                         attempts,
                     };
+                    self.reconcile_motion(state, now, effects);
                 } else {
                     let services = self.heart_services();
                     for &service in &services {
@@ -550,6 +581,12 @@ impl Sensors {
             && (state.ear.any_in_ear() || caps.is_headset);
         if !want {
             self.stop_motion(state.connected, effects);
+            return;
+        }
+        if matches!(
+            self.heart,
+            HeartStream::Opening { step, .. } if step <= OPEN_SERVICES.len()
+        ) {
             return;
         }
         if matches!(self.motion, MotionStream::Idle) {

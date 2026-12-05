@@ -581,6 +581,15 @@ Panel {
             onToggled: pods.setHeartRate(!pods.heartRateEnabled)
           }
 
+          HeartRateChart {
+            colors: root.rowColors
+            visible: root.heartRateVisible && (pods.heartRateEnabled || pods.heartRateState === "active" || pods.heartRateState === "waiting")
+            width: parent.width
+            state: pods.heartRateState
+            bpm: pods.heartRateBpm
+            history: pods.heartRateHistory
+          }
+
           ToggleRow {
             colors: root.rowColors
             hasCursor: root.rowHasCursor(rowName)
@@ -593,6 +602,17 @@ Panel {
             caption: Model.headTrackingCaption(pods.headTrackingState, pods.headTrackingPitch, pods.headTrackingYaw, pods.headTrackingRoll)
             checked: pods.headTrackingEnabled
             onToggled: pods.setHeadTracking(!pods.headTrackingEnabled)
+          }
+
+          HeadTrackingView {
+            colors: root.rowColors
+            visible: root.headTrackingVisible && (pods.headTrackingEnabled || pods.headTrackingState === "active" || pods.headTrackingState === "waiting")
+            width: parent.width
+            state: pods.headTrackingState
+            pitch: pods.headTrackingPitch
+            yaw: pods.headTrackingYaw
+            roll: pods.headTrackingRoll
+            activePanel: root.opened
           }
         }
 

@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "Model.js" as Model
+import "SensorVisuals.js" as Visuals
 
 Item {
   id: root
@@ -31,6 +32,7 @@ Item {
   property bool heartRateEnabled: false
   property string heartRateState: "off"
   property var heartRateBpm: null
+  property var heartRateHistory: []
   property bool headTrackingEnabled: false
   property string headTrackingState: "off"
   property var headTrackingPitch: null
@@ -125,6 +127,7 @@ Item {
     micDictation = ""
     heartRateState = "off"
     heartRateBpm = null
+    heartRateHistory = []
     headTrackingState = "off"
     headTrackingPitch = null
     headTrackingYaw = null
@@ -156,8 +159,15 @@ Item {
     lidState = status.lidState
     mic = status.mic
     micDictation = status.micDictation
+    const prevBpm = heartRateBpm
     heartRateState = status.heartRateState
     heartRateBpm = status.heartRateBpm
+    if (!status.connected || status.heartRateState === "off") {
+      if (heartRateHistory.length > 0) heartRateHistory = []
+    } else if (status.heartRateState === "active" && status.heartRateBpm !== null
+      && (heartRateHistory.length === 0 || prevBpm !== status.heartRateBpm)) {
+      heartRateHistory = Visuals.appendHeartRateSample(heartRateHistory, status.heartRateBpm, Visuals.HR_MAX_SAMPLES)
+    }
     headTrackingState = status.headTrackingState
     headTrackingPitch = status.headTrackingPitch
     headTrackingYaw = status.headTrackingYaw
@@ -261,6 +271,15 @@ Item {
     interval: root.actionStatusMs
     repeat: false
     onTriggered: root.actionStatus = ""
+  }
+
+  Timer {
+    id: heartRateHistoryTimer
+    interval: 1000
+    repeat: true
+    running: root.hasAirPods && root.heartRateState === "active" && root.heartRateBpm !== null
+    onTriggered: root.heartRateHistory = Visuals.appendHeartRateSample(
+      root.heartRateHistory, root.heartRateBpm, Visuals.HR_MAX_SAMPLES)
   }
 
   // Only watches: FileView buffers the whole file with no size cap, so the reader below does the reading.

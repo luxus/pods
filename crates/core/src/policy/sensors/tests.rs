@@ -6,7 +6,7 @@ use pods_proto::model::Model;
 use pods_proto::sensor::{
     AnnouncedService, HEAD_TRACKING_INTERVAL_US, HEART_RATE_INTERVAL_US, HEART_RATE_LOG_TYPE,
     OPEN_SERVICES, REPORT_INTERVAL_ID, SERVICE_DEVMOTION6, SERVICE_HEARTRATE,
-    SERVICE_HEARTRATE_COMMAND, SensorCommand, SensorKind, SensorPacket,
+    SERVICE_HEARTRATE_COMMAND, SERVICE_HEARTRATE_V2, SensorCommand, SensorKind, SensorPacket,
     encode_request_all_descriptors, encode_service_setting, parse,
 };
 
@@ -98,9 +98,12 @@ fn heart_rate_opens_services_enables_hrm_and_streams_samples() {
     let hrm = sensors.step(&state, &Fact::Tick, now);
     assert_eq!(
         sdu_of(&hrm),
-        [ControlCommand::switch(ControlId::HEART_RATE_MONITOR, true)
-            .encode()
-            .as_slice()]
+        [
+            encode_request_all_descriptors(1).as_slice(),
+            ControlCommand::switch(ControlId::HEART_RATE_MONITOR, true)
+                .encode()
+                .as_slice(),
+        ]
     );
 
     now = sensors.deadline().unwrap();
@@ -109,7 +112,7 @@ fn heart_rate_opens_services_enables_hrm_and_streams_samples() {
         sdu_of(&settings),
         [
             encode_service_setting(
-                1,
+                2,
                 SERVICE_HEARTRATE_COMMAND,
                 REPORT_INTERVAL_ID,
                 HEART_RATE_INTERVAL_US,
@@ -117,7 +120,15 @@ fn heart_rate_opens_services_enables_hrm_and_streams_samples() {
             )
             .as_slice(),
             encode_service_setting(
-                2,
+                3,
+                SERVICE_HEARTRATE_V2,
+                REPORT_INTERVAL_ID,
+                HEART_RATE_INTERVAL_US,
+                Some(HEART_RATE_LOG_TYPE)
+            )
+            .as_slice(),
+            encode_service_setting(
+                4,
                 SERVICE_HEARTRATE,
                 REPORT_INTERVAL_ID,
                 HEART_RATE_INTERVAL_US,
@@ -148,11 +159,12 @@ fn heart_rate_opens_services_enables_hrm_and_streams_samples() {
     };
     let stopped = sensors.step(&state, &Fact::Changed, now + Duration::from_secs(1));
     let sent = sdu_of(&stopped);
-    assert_eq!(sent.len(), 3);
+    assert_eq!(sent.len(), 4);
     assert!(parse(sent[0]).is_ok());
     assert!(parse(sent[1]).is_ok());
+    assert!(parse(sent[2]).is_ok());
     assert_eq!(
-        sent[2],
+        sent[3],
         ControlCommand::switch(ControlId::HEART_RATE_MONITOR, false)
             .encode()
             .as_slice()
@@ -186,8 +198,8 @@ fn descriptor_announcement_remaps_heart_rate_service() {
         command: None,
     };
     let restart = sensors.step(&state, &Fact::Link(Signal::Sensor(announce)), now);
-    // Stop packets sent for 84 and 19 + HRM_OFF, then new opening step 0.
-    assert_eq!(sdu_of(&restart).len(), 4);
+    // Stop packets sent for 84, 20 and 19 + HRM_OFF, then HRM_ON skipping OPEN_SERVICES.
+    assert_eq!(sdu_of(&restart).len(), 5);
 
     while !matches!(sensors.heart, HeartStream::Waiting { .. }) {
         now = sensors.deadline().unwrap();
@@ -322,4 +334,97 @@ fn head_tracking_captures_reference_and_stops_when_disabled() {
     assert_eq!(state.head_tracking.state, SensorState::Off);
     assert_eq!(state.head_tracking.pitch, None);
     assert_eq!(sensors.deadline(), None);
+}
+
+#[test]
+fn both_sensors_on_reconnect_defer_motion_past_open_services_and_include_hr_v2() {
+    let mut sensors = Sensors::default();
+    let mut state = pro3_worn(true, true);
+    let mut now = Duration::from_secs(1);
+
+    // Link comes up with both sensors enabled -> REQ_ALL_DESC_0 + OPEN_SERVICES[0], motion deferred.
+    let up = sensors.step(
+        &state,
+        &Fact::Link(Signal::Up {
+            device: "02:00:00:00:00:01".parse().unwrap(),
+        }),
+        now,
+    );
+    assert_eq!(
+        sdu_of(&up),
+        [
+            encode_request_all_descriptors(0).as_slice(),
+            OPEN_SERVICES[0].0,
+        ]
+    );
+
+    for &(expected, _) in OPEN_SERVICES.iter().skip(1) {
+        now = sensors.deadline().unwrap();
+        let tick = sensors.step(&state, &Fact::Tick, now);
+        assert_eq!(sdu_of(&tick), [expected]);
+    }
+
+    // Finishing OPEN_SERVICES sends REQ_ALL_DESC again + HRM_ON + deferred motion start.
+    now = sensors.deadline().unwrap();
+    let hrm_and_motion = sensors.step(&state, &Fact::Tick, now);
+    assert_eq!(
+        sdu_of(&hrm_and_motion),
+        [
+            encode_request_all_descriptors(1).as_slice(),
+            ControlCommand::switch(ControlId::HEART_RATE_MONITOR, true)
+                .encode()
+                .as_slice(),
+            encode_service_setting(
+                2,
+                SERVICE_DEVMOTION6,
+                REPORT_INTERVAL_ID,
+                HEAD_TRACKING_INTERVAL_US,
+                None
+            )
+            .as_slice(),
+        ]
+    );
+
+    // Heart rate settings start next and include SERVICE_HEARTRATE_V2 (20).
+    now = sensors.deadline().unwrap();
+    let hr_settings = sensors.step(&state, &Fact::Tick, now);
+    let hr_sent = sdu_of(&hr_settings);
+    assert_eq!(hr_sent.len(), 3);
+    assert_eq!(
+        hr_sent[1],
+        encode_service_setting(
+            4,
+            SERVICE_HEARTRATE_V2,
+            REPORT_INTERVAL_ID,
+            HEART_RATE_INTERVAL_US,
+            Some(HEART_RATE_LOG_TYPE)
+        )
+        .as_slice()
+    );
+
+    // Sample on service 20 activates Heart Rate without descriptor announcements.
+    sensors.step(
+        &state,
+        &Fact::Link(Signal::Sensor(heart_sample_packet(
+            SERVICE_HEARTRATE_V2,
+            69,
+        ))),
+        now + Duration::from_secs(2),
+    );
+    sensors.show(&mut state);
+    assert_eq!(state.heart_rate.state, SensorState::Active);
+    assert_eq!(state.heart_rate.bpm, Some(69));
+
+    // A later watchdog restart skips OPEN_SERVICES and goes straight to HRM_ON.
+    let HeartStream::Active { watchdog_at, .. } = sensors.heart else {
+        panic!("expected active heart stream");
+    };
+    now = watchdog_at;
+    let retry = sensors.step(&state, &Fact::Tick, now);
+    let retry_sdus = sdu_of(&retry);
+    let hrm_on = ControlCommand::switch(ControlId::HEART_RATE_MONITOR, true).encode();
+    assert!(retry_sdus.contains(&hrm_on.as_slice()));
+    for (frame, _) in OPEN_SERVICES {
+        assert!(!retry_sdus.contains(&frame));
+    }
 }
