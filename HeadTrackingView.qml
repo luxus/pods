@@ -36,7 +36,7 @@ Item {
     NumberAnimation { duration: Style.duration(110); easing.type: Easing.OutCubic }
   }
 
-  implicitHeight: Style.space(176)
+  implicitHeight: Style.space(204)
 
   Rectangle {
     anchors.fill: parent
@@ -52,6 +52,22 @@ Item {
       anchors.fill: parent
       anchors.margins: Style.spacing.xs
 
+      function lerpRgb(c1, c2, t) {
+        var u = Math.max(0, Math.min(1, t))
+        return {
+          r: c1.r + (c2.r - c1.r) * u,
+          g: c1.g + (c2.g - c1.g) * u,
+          b: c1.b + (c2.b - c1.b) * u
+        }
+      }
+
+      function rgbString(c, alpha) {
+        var r = Math.max(0, Math.min(255, Math.round(c.r * 255)))
+        var g = Math.max(0, Math.min(255, Math.round(c.g * 255)))
+        var b = Math.max(0, Math.min(255, Math.round(c.b * 255)))
+        return "rgba(" + r + "," + g + "," + b + "," + alpha + ")"
+      }
+
       onPaint: {
         var ctx = getContext("2d")
         ctx.reset()
@@ -59,25 +75,38 @@ Item {
         var h = height
         if (w <= 8 || h <= 8) return
 
+        var bg = headView.colors.toggleOffFill
         var fg = headView.colors.foreground
         var quiet = headView.colors.quiet
         var accent = headView.colors.toggleOnKnob
-        var podColor = headView.colors.lowBattery
+        var podAccent = headView.colors.lowBattery
 
         var cx = w / 2
         var cy = h / 2
-        var reticleR = Math.min(w, h) * 0.40
+        var reticleR = Math.min(w, h) * 0.42
 
-        // Subtle reticle & horizon crosshairs.
+        // Soft studio glow behind the bust and subtle horizon ring.
+        var glow = ctx.createRadialGradient(cx, cy - reticleR * 0.12, reticleR * 0.08, cx, cy, reticleR * 1.15)
+        glow.addColorStop(0, rgbString(lerpRgb(bg, accent, 0.16), headView.isActive ? 0.55 : 0.25))
+        glow.addColorStop(1, rgbString(bg, 0.0))
+        ctx.fillStyle = glow
+        ctx.beginPath()
+        ctx.arc(cx, cy, reticleR * 1.15, 0, Math.PI * 2)
+        ctx.fill()
+
         ctx.save()
-        ctx.strokeStyle = Qt.rgba(quiet.r, quiet.g, quiet.b, 0.22)
+        ctx.strokeStyle = Qt.rgba(quiet.r, quiet.g, quiet.b, 0.16)
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.arc(cx, cy, reticleR, 0, Math.PI * 2)
-        ctx.moveTo(cx - reticleR * 1.15, cy)
-        ctx.lineTo(cx + reticleR * 1.15, cy)
-        ctx.moveTo(cx, cy - reticleR * 1.15)
-        ctx.lineTo(cx, cy + reticleR * 1.15)
+        ctx.moveTo(cx - reticleR * 1.08, cy)
+        ctx.lineTo(cx - reticleR * 0.92, cy)
+        ctx.moveTo(cx + reticleR * 0.92, cy)
+        ctx.lineTo(cx + reticleR * 1.08, cy)
+        ctx.moveTo(cx, cy - reticleR * 1.08)
+        ctx.lineTo(cx, cy - reticleR * 0.92)
+        ctx.moveTo(cx, cy + reticleR * 0.92)
+        ctx.lineTo(cx, cy + reticleR * 1.08)
         ctx.stroke()
         ctx.restore()
 
@@ -89,34 +118,58 @@ Item {
           h
         )
 
-        var dimFactor = headView.isActive ? 1.0 : 0.45
+        var dimFactor = headView.isActive ? 1.0 : 0.52
+        var darkTone = lerpRgb(bg, fg, 0.14)
+        var lightTone = lerpRgb(bg, fg, 0.84)
 
-        for (var i = 0; i < mesh.edges.length; i++) {
-          var edge = mesh.edges[i]
-          var d = edge.depth01
-          if (edge.role === "accent") {
-            ctx.strokeStyle = Qt.rgba(accent.r, accent.g, accent.b, (0.38 + 0.62 * d) * dimFactor)
-            ctx.lineWidth = 1.2 + 0.8 * d
-          } else if (edge.role === "pod") {
-            ctx.strokeStyle = Qt.rgba(podColor.r, podColor.g, podColor.b, (0.32 + 0.63 * d) * dimFactor)
-            ctx.lineWidth = 1.1 + 0.6 * d
-          } else {
-            ctx.strokeStyle = Qt.rgba(fg.r, fg.g, fg.b, (0.16 + 0.64 * d) * dimFactor)
-            ctx.lineWidth = 0.8 + 0.7 * d
+        ctx.lineJoin = "round"
+        ctx.lineWidth = 0.75
+
+        for (var i = 0; i < mesh.faces.length; i++) {
+          var face = mesh.faces[i]
+          var pts = face.points
+          var col = lerpRgb(darkTone, lightTone, 0.12 + face.shade * 0.82)
+
+          if (face.role === "neck") {
+            col = lerpRgb(col, darkTone, 0.18)
+          } else if (face.role === "ear") {
+            col = lerpRgb(col, darkTone, 0.10)
+          } else if (face.role === "brow") {
+            col = lerpRgb(col, darkTone, 0.24)
+          } else if (face.role === "eye") {
+            col = lerpRgb(darkTone, col, 0.54)
+          } else if (face.role === "lip") {
+            col = lerpRgb(col, podAccent, 0.12)
+            col = lerpRgb(col, darkTone, 0.12)
+          } else if (face.role === "pod") {
+            col = lerpRgb(quiet, fg, 0.55 + face.shade * 0.45)
           }
+
+          col = lerpRgb(col, accent, face.rim * (face.role === "pod" ? 0.35 : 0.22))
+          col = lerpRgb(col, fg, face.spec * (face.role === "pod" ? 0.45 : (face.role === "eye" ? 0.24 : 0.10)))
+
+          var seamTone = face.role === "pod"
+            ? lerpRgb(col, accent, 0.22)
+            : lerpRgb(col, darkTone, 0.16)
+
+          ctx.fillStyle = rgbString(col, dimFactor)
+          ctx.strokeStyle = rgbString(seamTone, dimFactor * 0.92)
           ctx.beginPath()
-          ctx.moveTo(edge.x1, edge.y1)
-          ctx.lineTo(edge.x2, edge.y2)
+          ctx.moveTo(pts[0].x, pts[0].y)
+          ctx.lineTo(pts[1].x, pts[1].y)
+          ctx.lineTo(pts[2].x, pts[2].y)
+          ctx.closePath()
+          ctx.fill()
           ctx.stroke()
         }
 
+        // Crisp subtle pod glow accents.
         for (var j = 0; j < mesh.nodes.length; j++) {
           var node = mesh.nodes[j]
-          if (node.depth01 <= 0.45) continue
-          var base = node.role === "pod" ? podColor : (node.role === "accent" ? accent : fg)
-          ctx.fillStyle = Qt.rgba(base.r, base.g, base.b, (0.55 + 0.45 * node.depth01) * dimFactor)
+          if (node.role !== "pod" || node.depth01 <= 0.42) continue
+          ctx.fillStyle = Qt.rgba(accent.r, accent.g, accent.b, (0.45 + 0.50 * node.depth01) * dimFactor)
           ctx.beginPath()
-          ctx.arc(node.x, node.y, node.role === "mesh" ? 1.6 : 2.1, 0, Math.PI * 2)
+          ctx.arc(node.x, node.y, 1.8, 0, Math.PI * 2)
           ctx.fill()
         }
       }
@@ -132,7 +185,7 @@ Item {
       anchors.left: parent.left
       anchors.margins: Style.spacing.sm
       textFormat: Text.PlainText
-      text: headView.isActive ? "MECHWIRE · LIVE" : "MECHWIRE · WAITING"
+      text: headView.isActive ? "3D HEAD · LIVE" : "3D HEAD · WAITING"
       color: headView.colors.quiet
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

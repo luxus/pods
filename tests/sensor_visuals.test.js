@@ -50,44 +50,52 @@ Deno.test("formatSignedDegrees formats nulls, positives, negatives, and zero", (
   assert(Visuals.formatSignedDegrees(-7.6) === "-8°", "-8 expected")
 })
 
-Deno.test("mechwire head projection stays finite, sorts back-to-front, and moves intuitively", () => {
+Deno.test("sculpted head mesh projects finite sorted studio-shaded faces and moves intuitively", () => {
   const Visuals = loadVisuals()
-  const neutral = Visuals.projectHeadMesh(0, 0, 0, 260, 160)
-  assert(neutral.edges.length > 50, "expected full mechwire edge mesh")
-  assert(neutral.nodes.length >= 6, "expected landmark nodes")
+  const neutral = Visuals.projectHeadMesh(0, 0, 0, 260, 200)
+  assert(neutral.faces.length > 200, "expected detailed low-poly front faces")
+  assert(neutral.edges.length > 20, "expected feature crease edges")
+  assert(neutral.nodes.length >= 4, "expected landmark nodes")
 
-  for (let i = 1; i < neutral.edges.length; i++) {
-    assert(
-      neutral.edges[i - 1].depth <= neutral.edges[i].depth,
-      "edges are not sorted back-to-front at index " + i,
-    )
-  }
-  for (const edge of neutral.edges) {
-    assert(
-      Number.isFinite(edge.x1) && Number.isFinite(edge.y1) && Number.isFinite(edge.x2) && Number.isFinite(edge.y2),
-      "non-finite edge coordinates",
-    )
-    assert(edge.depth01 >= 0 && edge.depth01 <= 1, "depth01 out of [0,1]")
+  const roles = new Set(neutral.faces.map((face) => face.role))
+  for (const expected of ["head", "eye", "lip", "ear", "neck", "pod"]) {
+    assert(roles.has(expected), "missing anatomical face role: " + expected)
   }
 
-  // Vertex 31 is the nose tip; vertex 0 is the crown apex.
-  const neutralNose = neutral.vertices[31]
-  const neutralCrown = neutral.vertices[0]
+  for (let i = 1; i < neutral.faces.length; i++) {
+    assert(
+      neutral.faces[i - 1].depth <= neutral.faces[i].depth,
+      "faces are not sorted back-to-front at index " + i,
+    )
+  }
+  for (const face of neutral.faces) {
+    assert(face.points.length === 3, "expected triangle face")
+    for (const pt of face.points) {
+      assert(Number.isFinite(pt.x) && Number.isFinite(pt.y), "non-finite face point")
+    }
+    assert(face.depth01 >= 0 && face.depth01 <= 1, "depth01 out of [0,1]")
+    assert(face.shade >= 0 && face.shade <= 1, "shade out of [0,1]")
+    assert(face.rim >= 0 && face.rim <= 1, "rim out of [0,1]")
+    assert(face.spec >= 0 && face.spec <= 1, "spec out of [0,1]")
+  }
 
-  const pitchedUp = Visuals.projectHeadMesh(25, 0, 0, 260, 160)
-  assert(pitchedUp.vertices[31].y < neutralNose.y, "positive pitch should lift nose tip upward (smaller y)")
+  const neutralNose = neutral.vertices[neutral.noseIndex]
+  const neutralCrown = neutral.vertices[neutral.crownIndex]
 
-  const yawedRight = Visuals.projectHeadMesh(0, 30, 0, 260, 160)
-  assert(yawedRight.vertices[31].x > neutralNose.x, "positive yaw should move nose tip right (larger x)")
+  const pitchedUp = Visuals.projectHeadMesh(25, 0, 0, 260, 200)
+  assert(pitchedUp.vertices[pitchedUp.noseIndex].y < neutralNose.y, "positive pitch should lift nose tip upward (smaller y)")
 
-  const rolledRight = Visuals.projectHeadMesh(0, 0, 25, 260, 160)
-  assert(rolledRight.vertices[0].x > neutralCrown.x, "positive roll should tilt crown right (larger x)")
+  const yawedRight = Visuals.projectHeadMesh(0, 30, 0, 260, 200)
+  assert(yawedRight.vertices[yawedRight.noseIndex].x > neutralNose.x, "positive yaw should move nose tip right (larger x)")
+
+  const rolledRight = Visuals.projectHeadMesh(0, 0, 25, 260, 200)
+  assert(rolledRight.vertices[rolledRight.crownIndex].x > neutralCrown.x, "positive roll should tilt crown right (larger x)")
 
   // Null/NaN safety.
-  const safeNull = Visuals.projectHeadMesh(null, undefined, Number.NaN, 260, 160)
+  const safeNull = Visuals.projectHeadMesh(null, undefined, Number.NaN, 260, 200)
   assert(
-    Math.abs(safeNull.vertices[31].x - neutralNose.x) < 1e-6 &&
-      Math.abs(safeNull.vertices[31].y - neutralNose.y) < 1e-6,
+    Math.abs(safeNull.vertices[safeNull.noseIndex].x - neutralNose.x) < 1e-6 &&
+      Math.abs(safeNull.vertices[safeNull.noseIndex].y - neutralNose.y) < 1e-6,
     "non-finite angles should default safely to 0",
   )
 })
